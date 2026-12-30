@@ -54,6 +54,24 @@ for (const f of ['xr-spatial-tracking','camera','microphone','autoplay','fullscr
     } catch (e) { row('Supports ' + mode, 'error: ' + e.name, 'no'); }
   }
 })();
+function matMul(a, b) {
+  const o = new Float32Array(16);
+  for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) {
+    let s = 0;
+    for (let k = 0; k < 4; k++) s += a[k * 4 + r] * b[c * 4 + k];
+    o[c * 4 + r] = s;
+  }
+  return o;
+}
+function modelMatrix(t, y) {
+  const a = t * 0.001, ca = Math.cos(a), sa = Math.sin(a);
+  const b = t * 0.0007, cb = Math.cos(b), sb = Math.sin(b);
+  const rotY = new Float32Array([ca,0,-sa,0, 0,1,0,0, sa,0,ca,0, 0,0,0,1]);
+  const rotX = new Float32Array([1,0,0,0, 0,cb,sb,0, 0,-sb,cb,0, 0,0,0,1]);
+  const bob = Math.sin(t * 0.002) * 0.05;
+  const move = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,y + bob,-1.5,1]);
+  return matMul(move, matMul(rotY, rotX));
+}
 async function enter(mode) {
   log('Requesting ' + mode + ' …');
   try {
@@ -61,20 +79,76 @@ async function enter(mode) {
       optionalFeatures: ['local-floor','bounded-floor','hand-tracking']
     });
     log('SESSION STARTED: ' + mode + ' — WebXR works here.');
-    // Minimal render loop so the session stays alive briefly.
     const canvas = document.createElement('canvas');
-    const gl = canvas.getContext('webgl', { xrCompatible: true });
+    const gl = canvas.getContext('webgl', { xrCompatible: true, alpha: true });
     await gl.makeXRCompatible();
-    session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
-    const ref = await session.requestReferenceSpace('local').catch(() =>
-      session.requestReferenceSpace('viewer'));
+    session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl, { alpha: true }) });
+
+    // One small floating cube: bright cyan/magenta faces, 25 cm across,
+    // 1.5 m ahead. In AR the clear is transparent so the room shows through.
+    const vs = `attribute vec3 p; attribute vec3 c; uniform mat4 mvp; varying vec3 v;
+      void main(){ v = c; gl_Position = mvp * vec4(p, 1.0); }`;
+    const fs = `precision mediump float; varying vec3 v;
+      void main(){ gl_FragColor = vec4(v, 1.0); }`;
+    function shader(type, src) {
+      const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(s));
+      return s;
+    }
+    const prog = gl.createProgram();
+    gl.attachShader(prog, shader(gl.VERTEX_SHADER, vs));
+    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, fs));
+    gl.linkProgram(prog); gl.useProgram(prog);
+    const s = 0.125;
+    const F = [
+      [[-s,-s,s],[s,-s,s],[s,s,s],[-s,s,s]],       // front
+      [[s,-s,-s],[-s,-s,-s],[-s,s,-s],[s,s,-s]],   // back
+      [[-s,s,s],[s,s,s],[s,s,-s],[-s,s,-s]],       // top
+      [[-s,-s,-s],[s,-s,-s],[s,-s,s],[-s,-s,s]],   // bottom
+      [[s,-s,s],[s,-s,-s],[s,s,-s],[s,s,s]],       // right
+      [[-s,-s,-s],[-s,-s,s],[-s,s,s],[-s,s,-s]]    // left
+    ];
+    const C = [[0,0.9,1],[1,0.2,0.8],[0.3,1,0.5],[1,0.8,0],[0.6,0.3,1],[1,0.4,0.2]];
+    const verts = [];
+    F.forEach((f, i) => {
+      [0,1,2, 0,2,3].forEach(j => verts.push(...f[j], ...C[i]));
+    });
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    const pLoc = gl.getAttribLocation(prog, 'p');
+    const cLoc = gl.getAttribLocation(prog, 'c');
+    gl.enableVertexAttribArray(pLoc);
+    gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 24, 0);
+    gl.enableVertexAttribArray(cLoc);
+    gl.vertexAttribPointer(cLoc, 3, gl.FLOAT, false, 24, 12);
+    const mvpLoc = gl.getUniformLocation(prog, 'mvp');
+    gl.enable(gl.DEPTH_TEST);
+
+    let ref, cubeY = 0;
+    try { ref = await session.requestReferenceSpace('local-floor'); cubeY = 1.4; }
+    catch (e) { ref = await session.requestReferenceSpace('local'); cubeY = 0; }
     let frames = 0;
     const onFrame = (t, frame) => {
       frames++;
       const layer = session.renderState.baseLayer;
       gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
-      gl.clearColor(0.02, 0.1, 0.25, 1); gl.clear(gl.COLOR_BUFFER_BIT);
-      if (frames < 600) session.requestAnimationFrame(onFrame);
+      if (mode === 'immersive-ar') gl.clearColor(0, 0, 0, 0);
+      else gl.clearColor(0.02, 0.1, 0.25, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+      const pose = frame.getViewerPose(ref);
+      if (pose) {
+        const model = modelMatrix(t, cubeY);
+        for (const view of pose.views) {
+          const vp = layer.getViewport(view);
+          gl.viewport(vp.x, vp.y, vp.width, vp.height);
+          const mvp = matMul(view.projectionMatrix,
+                             matMul(view.transform.inverse.matrix, model));
+          gl.uniformMatrix4fv(mvpLoc, false, mvp);
+          gl.drawArrays(gl.TRIANGLES, 0, 36);
+        }
+      }
+      if (frames < 1800) session.requestAnimationFrame(onFrame);
       else session.end();
     };
     session.requestAnimationFrame(onFrame);
