@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WebXR Probe — SkeltonLabs</title>
+<style>
+  body { margin:0; font-family:system-ui,sans-serif; background:#050b18; color:#e0f2fe;
+         padding:24px; font-size:20px; line-height:1.5; }
+  h1 { color:#22d3ee; letter-spacing:.06em; font-size:28px; }
+  .row { display:flex; justify-content:space-between; gap:16px;
+         border-bottom:1px solid #164e63; padding:8px 0; }
+  .k { color:#7dd3fc; } .v { font-weight:700; text-align:right; word-break:break-all; }
+  .yes { color:#4ade80; } .no { color:#f87171; }
+  button { display:block; width:100%; min-height:110px; margin-top:24px;
+           font-size:32px; font-weight:700; border-radius:24px; cursor:pointer;
+           border:2px solid #22d3ee; background:#0b1e3a; color:#e0f2fe;
+           box-shadow:0 0 24px rgba(34,211,238,.45); }
+  #log { margin-top:20px; font-size:17px; color:#bae6fd; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<h1>WEBXR PROBE</h1>
+<div id="rows"></div>
+<button id="enter">Enter VR (immersive-vr)</button>
+<button id="enterAr">Enter AR (immersive-ar)</button>
+<div id="log"></div>
+<script>
+const rows = document.getElementById('rows');
+const log = (m) => { document.getElementById('log').textContent += m + '\n'; };
+function row(k, v, cls) {
+  const d = document.createElement('div'); d.className = 'row';
+  d.innerHTML = '<span class="k"></span><span class="v ' + (cls||'') + '"></span>';
+  d.children[0].textContent = k; d.children[1].textContent = v;
+  rows.appendChild(d);
+}
+const yn = (b) => b ? ['YES','yes'] : ['NO','no'];
+row('Secure context', ...yn(window.isSecureContext));
+row('Origin', location.origin);
+row('In iframe', ...yn(window.top !== window.self));
+row('navigator.xr', ...yn('xr' in navigator));
+const pp = document.permissionsPolicy;
+for (const f of ['xr-spatial-tracking','camera','microphone','autoplay','fullscreen']) {
+  let v = 'unknown';
+  try { v = pp && pp.allowsFeature(f) ? 'YES' : 'NO'; } catch (e) { v = 'error'; }
+  row('Policy: ' + f, v, v === 'YES' ? 'yes' : 'no');
+}
+(async () => {
+  if (!navigator.xr) { row('XR sessions', 'no navigator.xr', 'no'); return; }
+  for (const mode of ['immersive-vr','immersive-ar','inline']) {
+    try {
+      const ok = await navigator.xr.isSessionSupported(mode);
+      row('Supports ' + mode, ...yn(ok));
+    } catch (e) { row('Supports ' + mode, 'error: ' + e.name, 'no'); }
+  }
+})();
+async function enter(mode) {
+  log('Requesting ' + mode + ' …');
+  try {
+    const session = await navigator.xr.requestSession(mode, {
+      optionalFeatures: ['local-floor','bounded-floor','hand-tracking']
+    });
+    log('SESSION STARTED: ' + mode + ' — WebXR works here.');
+    // Minimal render loop so the session stays alive briefly.
+    const canvas = document.createElement('canvas');
+    const gl = canvas.getContext('webgl', { xrCompatible: true });
+    await gl.makeXRCompatible();
+    session.updateRenderState({ baseLayer: new XRWebGLLayer(session, gl) });
+    const ref = await session.requestReferenceSpace('local').catch(() =>
+      session.requestReferenceSpace('viewer'));
+    let frames = 0;
+    const onFrame = (t, frame) => {
+      frames++;
+      const layer = session.renderState.baseLayer;
+      gl.bindFramebuffer(gl.FRAMEBUFFER, layer.framebuffer);
+      gl.clearColor(0.02, 0.1, 0.25, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+      if (frames < 600) session.requestAnimationFrame(onFrame);
+      else session.end();
+    };
+    session.requestAnimationFrame(onFrame);
+    session.addEventListener('end', () => log('Session ended after ' + frames + ' frames.'));
+  } catch (e) {
+    log('FAILED ' + mode + ': ' + e.name + ' — ' + e.message);
+  }
+}
+document.getElementById('enter').addEventListener('click', () => enter('immersive-vr'));
+document.getElementById('enterAr').addEventListener('click', () => enter('immersive-ar'));
+</script>
+</body>
+</html>
