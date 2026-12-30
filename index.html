@@ -162,7 +162,8 @@ async function enter(mode) {
     const texVs = `attribute vec3 p; attribute vec2 uv; uniform mat4 mvp; varying vec2 v;
       void main(){ v = uv; gl_Position = mvp * vec4(p, 1.0); }`;
     const texFs = `precision mediump float; varying vec2 v; uniform sampler2D tex;
-      void main(){ gl_FragColor = texture2D(tex, v); }`;
+      uniform vec3 tint;
+      void main(){ vec4 c = texture2D(tex, v); gl_FragColor = vec4(c.rgb * tint, c.a); }`;
     const texProg = gl.createProgram();
     gl.attachShader(texProg, shader(gl.VERTEX_SHADER, texVs));
     gl.attachShader(texProg, shader(gl.FRAGMENT_SHADER, texFs));
@@ -170,6 +171,30 @@ async function enter(mode) {
     const texPLoc = gl.getAttribLocation(texProg, 'p');
     const texUvLoc = gl.getAttribLocation(texProg, 'uv');
     const texMvpLoc = gl.getUniformLocation(texProg, 'mvp');
+    const texTintLoc = gl.getUniformLocation(texProg, 'tint');
+    // Pointer dot as a flat decal: a ring-and-center sprite on a billboard
+    // quad that always faces the headset, instead of a 3D cube.
+    const dotCanvas = document.createElement('canvas');
+    dotCanvas.width = dotCanvas.height = 128;
+    const dc = dotCanvas.getContext('2d');
+    dc.strokeStyle = '#ffffff'; dc.lineWidth = 10;
+    dc.beginPath(); dc.arc(64, 64, 44, 0, Math.PI * 2); dc.stroke();
+    dc.fillStyle = '#ffffff';
+    dc.beginPath(); dc.arc(64, 64, 13, 0, Math.PI * 2); dc.fill();
+    const dotTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, dotTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, dotCanvas);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const dq = 0.02;
+    const dotQuad = new Float32Array([
+      -dq,-dq,0, 0,1,   dq,-dq,0, 1,1,   dq,dq,0, 1,0,
+      -dq,-dq,0, 0,1,   dq,dq,0, 1,0,   -dq,dq,0, 0,0
+    ]);
+    const dotQuadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, dotQuadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, dotQuad, gl.STATIC_DRAW);
     const qw = 0.26, qh = 0.1;
     const quad = new Float32Array([
       -qw,-qh,0, 0,1,   qw,-qh,0, 1,1,   qw,qh,0, 1,0,
@@ -241,6 +266,7 @@ async function enter(mode) {
           gl.vertexAttribPointer(texPLoc, 3, gl.FLOAT, false, 20, 0);
           gl.vertexAttribPointer(texUvLoc, 2, gl.FLOAT, false, 20, 12);
           gl.bindTexture(gl.TEXTURE_2D, exitTex);
+          gl.uniform3f(texTintLoc, 1, 1, 1);
           const ek = hoveringExit ? 1.12 : 1;
           const em = new Float32Array([ek,0,0,0, 0,ek,0,0, 0,0,1,0,
                                        exitC[0], exitC[1], exitC[2], 1]);
@@ -260,12 +286,29 @@ async function enter(mode) {
             gl.vertexAttribPointer(cLoc, 3, gl.FLOAT, false, 24, 12);
             gl.uniformMatrix4fv(mvpLoc, false, pv);
             gl.drawArrays(gl.LINES, 0, lv.length / 6);
-            bindCube();
+            // Flat billboard dot at each ray end, facing this eye.
+            gl.useProgram(texProg);
+            gl.bindBuffer(gl.ARRAY_BUFFER, dotQuadBuf);
+            gl.vertexAttribPointer(texPLoc, 3, gl.FLOAT, false, 20, 0);
+            gl.vertexAttribPointer(texUvLoc, 2, gl.FLOAT, false, 20, 12);
+            gl.bindTexture(gl.TEXTURE_2D, dotTex);
+            gl.enable(gl.BLEND);
+            gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+            gl.depthMask(false);
+            const vm = view.transform.matrix;
             for (const ray of rays) {
-              const dm = dotMatrix(ray.end[0], ray.end[1], ray.end[2], 0.035);
-              gl.uniformMatrix4fv(mvpLoc, false, matMul(pv, dm));
-              gl.drawArrays(gl.TRIANGLES, 0, 36);
+              const col = ray.hit ? [0.3, 1, 0.5] : [0, 0.9, 1];
+              gl.uniform3f(texTintLoc, col[0], col[1], col[2]);
+              const bm = new Float32Array([
+                vm[0], vm[1], vm[2], 0,  vm[4], vm[5], vm[6], 0,
+                vm[8], vm[9], vm[10], 0, ray.end[0], ray.end[1], ray.end[2], 1
+              ]);
+              gl.uniformMatrix4fv(texMvpLoc, false, matMul(pv, bm));
+              gl.drawArrays(gl.TRIANGLES, 0, 6);
             }
+            gl.depthMask(true);
+            gl.disable(gl.BLEND);
+            gl.useProgram(prog);
           }
         }
       }
