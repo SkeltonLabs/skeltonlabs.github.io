@@ -63,14 +63,18 @@ function matMul(a, b) {
   }
   return o;
 }
-function modelMatrix(t, y) {
+function modelMatrix(t, y, scale) {
   const a = t * 0.001, ca = Math.cos(a), sa = Math.sin(a);
   const b = t * 0.0007, cb = Math.cos(b), sb = Math.sin(b);
   const rotY = new Float32Array([ca,0,-sa,0, 0,1,0,0, sa,0,ca,0, 0,0,0,1]);
   const rotX = new Float32Array([1,0,0,0, 0,cb,sb,0, 0,-sb,cb,0, 0,0,0,1]);
   const bob = Math.sin(t * 0.002) * 0.05;
-  const move = new Float32Array([1,0,0,0, 0,1,0,0, 0,0,1,0, 0,y + bob,-1.5,1]);
+  const k = scale || 1;
+  const move = new Float32Array([k,0,0,0, 0,k,0,0, 0,0,k,0, 0,y + bob,-1.5,1]);
   return matMul(move, matMul(rotY, rotX));
+}
+function dotMatrix(x, y, z, k) {
+  return new Float32Array([k,0,0,0, 0,k,0,0, 0,0,k,0, x,y,z,1]);
 }
 async function enter(mode) {
   log('Requesting ' + mode + ' …');
@@ -128,6 +132,22 @@ async function enter(mode) {
     let ref, cubeY = 0;
     try { ref = await session.requestReferenceSpace('local-floor'); cubeY = 1.4; }
     catch (e) { ref = await session.requestReferenceSpace('local'); cubeY = 0; }
+
+    // Laser pointers, the way the Quest shell does it: a line from each
+    // controller's target ray ending in a dot. The page has to draw these
+    // itself — WebXR gives the ray pose, not the visuals. Trigger (select)
+    // while pointing at the cube makes it pop.
+    const lineBuf = gl.createBuffer();
+    let popUntil = 0, hovering = false;
+    session.addEventListener('selectstart', () => {
+      if (hovering) { popUntil = performance.now() + 600; log('Cube clicked!'); }
+    });
+    function bindCube() {
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 24, 0);
+      gl.vertexAttribPointer(cLoc, 3, gl.FLOAT, false, 24, 12);
+    }
+
     let frames = 0;
     const onFrame = (t, frame) => {
       frames++;
@@ -138,17 +158,60 @@ async function enter(mode) {
       gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
       const pose = frame.getViewerPose(ref);
       if (pose) {
-        const model = modelMatrix(t, cubeY);
+        // Collect pointer rays; stop each at the cube if it hits.
+        const cubeC = [0, cubeY + Math.sin(t * 0.002) * 0.05, -1.5];
+        const rays = [];
+        hovering = false;
+        for (const src of session.inputSources) {
+          if (!src.targetRaySpace) continue;
+          const rp = frame.getPose(src.targetRaySpace, ref);
+          if (!rp) continue;
+          const m = rp.transform.matrix;
+          const o = [m[12], m[13], m[14]];
+          const d = [-m[8], -m[9], -m[10]]; // -Z is forward
+          let len = 3;
+          const oc = [cubeC[0]-o[0], cubeC[1]-o[1], cubeC[2]-o[2]];
+          const tca = oc[0]*d[0] + oc[1]*d[1] + oc[2]*d[2];
+          if (tca > 0) {
+            const d2 = oc[0]*oc[0] + oc[1]*oc[1] + oc[2]*oc[2] - tca*tca;
+            const r = 0.22;
+            if (d2 < r*r) { len = tca - Math.sqrt(r*r - d2); hovering = true; }
+          }
+          rays.push({ o, end: [o[0]+d[0]*len, o[1]+d[1]*len, o[2]+d[2]*len],
+                      hit: len < 3 });
+        }
+        const scale = (hovering ? 1.15 : 1) * (performance.now() < popUntil ? 1.6 : 1);
+        const model = modelMatrix(t, cubeY, scale);
         for (const view of pose.views) {
           const vp = layer.getViewport(view);
           gl.viewport(vp.x, vp.y, vp.width, vp.height);
-          const mvp = matMul(view.projectionMatrix,
-                             matMul(view.transform.inverse.matrix, model));
-          gl.uniformMatrix4fv(mvpLoc, false, mvp);
+          const pv = matMul(view.projectionMatrix, view.transform.inverse.matrix);
+          bindCube();
+          gl.uniformMatrix4fv(mvpLoc, false, matMul(pv, model));
           gl.drawArrays(gl.TRIANGLES, 0, 36);
+          // Pointer lines + end dots.
+          const lv = [];
+          for (const ray of rays) {
+            const col = ray.hit ? [0.3, 1, 0.5] : [0, 0.9, 1];
+            lv.push(...ray.o, ...col, ...ray.end, ...col);
+          }
+          if (lv.length) {
+            gl.bindBuffer(gl.ARRAY_BUFFER, lineBuf);
+            gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(lv), gl.DYNAMIC_DRAW);
+            gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 24, 0);
+            gl.vertexAttribPointer(cLoc, 3, gl.FLOAT, false, 24, 12);
+            gl.uniformMatrix4fv(mvpLoc, false, pv);
+            gl.drawArrays(gl.LINES, 0, lv.length / 6);
+            bindCube();
+            for (const ray of rays) {
+              const dm = dotMatrix(ray.end[0], ray.end[1], ray.end[2], 0.12);
+              gl.uniformMatrix4fv(mvpLoc, false, matMul(pv, dm));
+              gl.drawArrays(gl.TRIANGLES, 0, 36);
+            }
+          }
         }
       }
-      if (frames < 1800) session.requestAnimationFrame(onFrame);
+      if (frames < 5400) session.requestAnimationFrame(onFrame);
       else session.end();
     };
     session.requestAnimationFrame(onFrame);
