@@ -138,10 +138,46 @@ async function enter(mode) {
     // itself — WebXR gives the ray pose, not the visuals. Trigger (select)
     // while pointing at the cube makes it pop.
     const lineBuf = gl.createBuffer();
-    let popUntil = 0, hovering = false;
+    let popUntil = 0, hovering = false, hoveringExit = false;
     session.addEventListener('selectstart', () => {
-      if (hovering) { popUntil = performance.now() + 600; log('Cube clicked!'); }
+      if (hoveringExit) { log('Exit clicked — ending session.'); session.end(); }
+      else if (hovering) { popUntil = performance.now() + 600; log('Cube clicked!'); }
     });
+    // EXIT button: a textured panel below the cube. Point + trigger ends
+    // the session, so there's always a manual way out of the demo.
+    const exitCanvas = document.createElement('canvas');
+    exitCanvas.width = 512; exitCanvas.height = 192;
+    const ec = exitCanvas.getContext('2d');
+    ec.fillStyle = '#b91c1c'; ec.fillRect(0, 0, 512, 192);
+    ec.strokeStyle = '#fecaca'; ec.lineWidth = 10; ec.strokeRect(8, 8, 496, 176);
+    ec.fillStyle = '#ffffff'; ec.font = 'bold 96px system-ui, sans-serif';
+    ec.textAlign = 'center'; ec.textBaseline = 'middle';
+    ec.fillText('EXIT', 256, 100);
+    const exitTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, exitTex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, exitCanvas);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    const texVs = `attribute vec3 p; attribute vec2 uv; uniform mat4 mvp; varying vec2 v;
+      void main(){ v = uv; gl_Position = mvp * vec4(p, 1.0); }`;
+    const texFs = `precision mediump float; varying vec2 v; uniform sampler2D tex;
+      void main(){ gl_FragColor = texture2D(tex, v); }`;
+    const texProg = gl.createProgram();
+    gl.attachShader(texProg, shader(gl.VERTEX_SHADER, texVs));
+    gl.attachShader(texProg, shader(gl.FRAGMENT_SHADER, texFs));
+    gl.linkProgram(texProg);
+    const texPLoc = gl.getAttribLocation(texProg, 'p');
+    const texUvLoc = gl.getAttribLocation(texProg, 'uv');
+    const texMvpLoc = gl.getUniformLocation(texProg, 'mvp');
+    const qw = 0.26, qh = 0.1;
+    const quad = new Float32Array([
+      -qw,-qh,0, 0,1,   qw,-qh,0, 1,1,   qw,qh,0, 1,0,
+      -qw,-qh,0, 0,1,   qw,qh,0, 1,0,   -qw,qh,0, 0,0
+    ]);
+    const quadBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, quad, gl.STATIC_DRAW);
     function bindCube() {
       gl.bindBuffer(gl.ARRAY_BUFFER, buf);
       gl.vertexAttribPointer(pLoc, 3, gl.FLOAT, false, 24, 0);
@@ -160,8 +196,16 @@ async function enter(mode) {
       if (pose) {
         // Collect pointer rays; stop each at the cube if it hits.
         const cubeC = [0, cubeY + Math.sin(t * 0.002) * 0.05, -1.5];
+        const exitC = [0, cubeY - 0.48, -1.5];
         const rays = [];
-        hovering = false;
+        hovering = false; hoveringExit = false;
+        function rayHit(o, d, c, r) {
+          const oc = [c[0]-o[0], c[1]-o[1], c[2]-o[2]];
+          const tca = oc[0]*d[0] + oc[1]*d[1] + oc[2]*d[2];
+          if (tca <= 0) return null;
+          const d2 = oc[0]*oc[0] + oc[1]*oc[1] + oc[2]*oc[2] - tca*tca;
+          return d2 < r*r ? tca - Math.sqrt(r*r - d2) : null;
+        }
         for (const src of session.inputSources) {
           if (!src.targetRaySpace) continue;
           const rp = frame.getPose(src.targetRaySpace, ref);
@@ -169,16 +213,15 @@ async function enter(mode) {
           const m = rp.transform.matrix;
           const o = [m[12], m[13], m[14]];
           const d = [-m[8], -m[9], -m[10]]; // -Z is forward
-          let len = 3;
-          const oc = [cubeC[0]-o[0], cubeC[1]-o[1], cubeC[2]-o[2]];
-          const tca = oc[0]*d[0] + oc[1]*d[1] + oc[2]*d[2];
-          if (tca > 0) {
-            const d2 = oc[0]*oc[0] + oc[1]*oc[1] + oc[2]*oc[2] - tca*tca;
-            const r = 0.22;
-            if (d2 < r*r) { len = tca - Math.sqrt(r*r - d2); hovering = true; }
+          let len = 3, hit = false;
+          const hitCube = rayHit(o, d, cubeC, 0.22);
+          const hitExit = rayHit(o, d, exitC, 0.3);
+          if (hitExit !== null && (hitCube === null || hitExit < hitCube)) {
+            len = hitExit; hit = true; hoveringExit = true;
+          } else if (hitCube !== null) {
+            len = hitCube; hit = true; hovering = true;
           }
-          rays.push({ o, end: [o[0]+d[0]*len, o[1]+d[1]*len, o[2]+d[2]*len],
-                      hit: len < 3 });
+          rays.push({ o, end: [o[0]+d[0]*len, o[1]+d[1]*len, o[2]+d[2]*len], hit });
         }
         const scale = (hovering ? 1.15 : 1) * (performance.now() < popUntil ? 1.6 : 1);
         const model = modelMatrix(t, cubeY, scale);
@@ -186,9 +229,24 @@ async function enter(mode) {
           const vp = layer.getViewport(view);
           gl.viewport(vp.x, vp.y, vp.width, vp.height);
           const pv = matMul(view.projectionMatrix, view.transform.inverse.matrix);
+          gl.useProgram(prog);
           bindCube();
           gl.uniformMatrix4fv(mvpLoc, false, matMul(pv, model));
           gl.drawArrays(gl.TRIANGLES, 0, 36);
+          // EXIT panel below the cube; grows a touch on hover.
+          gl.useProgram(texProg);
+          gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
+          gl.enableVertexAttribArray(texPLoc);
+          gl.enableVertexAttribArray(texUvLoc);
+          gl.vertexAttribPointer(texPLoc, 3, gl.FLOAT, false, 20, 0);
+          gl.vertexAttribPointer(texUvLoc, 2, gl.FLOAT, false, 20, 12);
+          gl.bindTexture(gl.TEXTURE_2D, exitTex);
+          const ek = hoveringExit ? 1.12 : 1;
+          const em = new Float32Array([ek,0,0,0, 0,ek,0,0, 0,0,1,0,
+                                       exitC[0], exitC[1], exitC[2], 1]);
+          gl.uniformMatrix4fv(texMvpLoc, false, matMul(pv, em));
+          gl.drawArrays(gl.TRIANGLES, 0, 6);
+          gl.useProgram(prog);
           // Pointer lines + end dots.
           const lv = [];
           for (const ray of rays) {
@@ -204,7 +262,7 @@ async function enter(mode) {
             gl.drawArrays(gl.LINES, 0, lv.length / 6);
             bindCube();
             for (const ray of rays) {
-              const dm = dotMatrix(ray.end[0], ray.end[1], ray.end[2], 0.12);
+              const dm = dotMatrix(ray.end[0], ray.end[1], ray.end[2], 0.035);
               gl.uniformMatrix4fv(mvpLoc, false, matMul(pv, dm));
               gl.drawArrays(gl.TRIANGLES, 0, 36);
             }
