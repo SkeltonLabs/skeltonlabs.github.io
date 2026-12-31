@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      4.6.0
+// @version      4.7.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -243,7 +243,7 @@
 
 
     const pingsHead = document.createElement('div');
-    pingsHead.textContent = 'PINGS';
+    pingsHead.textContent = 'LAST MESSAGE';
     pingsHead.style.cssText = 'font-size:15px;letter-spacing:3px;color:#67e8f9;margin-bottom:8px;';
     rail.appendChild(pingsHead);
 
@@ -252,17 +252,6 @@
     pings.style.cssText = 'font-size:19px;white-space:pre-wrap;word-break:break-word;background:#0b1e3a;border:1px solid #164e63;border-radius:16px;padding:14px;margin-bottom:18px;min-height:80px;';
     pings.textContent = '—';
     rail.appendChild(pings);
-
-    const notifHead = document.createElement('div');
-    notifHead.textContent = 'PHONE NOTIFICATIONS';
-    notifHead.style.cssText = 'font-size:15px;letter-spacing:3px;color:#67e8f9;margin-bottom:8px;';
-    rail.appendChild(notifHead);
-
-    const notifs = document.createElement('div');
-    notifs.setAttribute('data-mai-notifs', '1');
-    notifs.style.cssText = 'font-size:17px;white-space:pre-wrap;word-break:break-word;background:#0b1e3a;border:1px solid #164e63;border-radius:16px;padding:14px;min-height:80px;';
-    notifs.textContent = '—';
-    rail.appendChild(notifs);
 
     document.body.appendChild(rail);
   }
@@ -333,8 +322,6 @@
   setInterval(() => {
     const h = listHeight();
     const rail2 = document.getElementById(RAIL_ID);
-    const notifs = rail2 && rail2.querySelector('[data-mai-notifs]');
-    if (notifs) notifs.textContent = 'list height: ' + h;
     if (lastHeight > 0 && h > lastHeight + 40
         && localStorage.getItem('mai-quest-active') === '1'
         && Date.now() - lastChimeAt > 8000) {
