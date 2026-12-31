@@ -1,9 +1,10 @@
 // ==UserScript==
 // @name         Muse Talk Button (Quest)
 // @namespace    mai.quest-panel
-// @version      1.0.0
+// @version      1.0.1
 // @description  Injects a large "Talk to Mai" button on muse.ai that clicks the site's own voice-call (phone) icon. Scoped to muse.ai only.
 // @match        https://muse.ai/*
+// @match        https://*.muse.ai/*
 // @grant        none
 // @run-at       document-idle
 // @downloadURL  https://skeltonlabs.github.io/muse-talk-button.user.js
@@ -92,8 +93,12 @@
     document.body.appendChild(btn);
   }
 
+  console.log('[Mai Talk Button] script running on', location.href);
   inject();
-  // Muse is a SPA; re-inject if a re-render wipes the button.
-  new MutationObserver(() => inject())
-    .observe(document.body, { childList: true, subtree: false });
+  // Muse is a SPA; keep re-injecting if a re-render wipes the button.
+  setInterval(inject, 1000);
+  if (document.body) {
+    new MutationObserver(() => inject())
+      .observe(document.body, { childList: true, subtree: false });
+  }
 })();
