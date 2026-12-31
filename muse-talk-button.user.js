@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      4.1.0
+// @version      4.3.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -241,11 +241,6 @@
     renderSlider();
     rail.appendChild(status);
 
-    const soundBtn = document.createElement('button');
-    soundBtn.textContent = '🔔 Tap to enable chime in this window';
-    soundBtn.style.cssText = 'width:100%;min-height:64px;font-size:19px;font-weight:700;border-radius:16px;border:none;background:#facc15;color:#111827;cursor:pointer;margin-bottom:18px;touch-action:manipulation;';
-    soundBtn.addEventListener('click', () => { ensureAudio(); chime(); });
-    rail.appendChild(soundBtn);
 
     const pingsHead = document.createElement('div');
     pingsHead.textContent = 'PINGS';
@@ -289,13 +284,12 @@
     btn.id = BTN_ID;
     btn.textContent = '🎙 Talk to Mai';
     btn.style.cssText = [
-      'position:fixed', 'right:24px', 'bottom:110px', 'z-index:2147483647',
-      'min-width:280px', 'min-height:110px', 'padding:20px 32px',
+      'width:100%', 'min-height:110px', 'padding:20px 16px',
       'font-size:32px', 'font-weight:700', 'border-radius:24px',
       'border:2px solid #22d3ee', 'background:#0b1e3a', 'color:#e0f2fe',
       'box-shadow:0 0 24px rgba(34,211,238,.45)', 'cursor:pointer',
       'touch-action:manipulation', '-webkit-tap-highlight-color:transparent',
-      'transition:right .25s ease',
+      'margin-bottom:18px',
     ].join(';');
     btn.addEventListener('click', () => {
       ensureAudio();
@@ -309,7 +303,11 @@
         setTimeout(() => { btn.textContent = '🎙 Talk to Mai'; }, 4000);
       }
     });
-    document.body.appendChild(btn);
+    const rail = document.getElementById(RAIL_ID);
+    const status = rail && rail.querySelector('[data-mai-status]');
+    if (rail && status) status.after(btn);
+    else if (rail) rail.appendChild(btn);
+    else document.body.appendChild(btn);
   }
 
   function inject() {
