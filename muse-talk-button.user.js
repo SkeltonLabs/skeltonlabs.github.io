@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      2.1.0
+// @version      2.2.0
 // @description  Large "Talk to Mai" button plus the Quest Panel embedded as a collapsible right rail on muse.ai. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -74,24 +74,24 @@
   }
 
   async function probe(out) {
-    const base = PANEL_URL;
-    const tries = [
-      ['POST actions {action,args}', base + '/actions', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({action:'listpings', args:{}}) }],
-      ['POST actions {name,input}', base + '/actions', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({name:'listpings', input:{}}) }],
-      ['POST actions/listpings {}', base + '/actions/listpings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' }],
-      ['GET actions/listpings', base + '/actions/listpings', { method: 'GET' }],
-      ['GET panel page', base, { method: 'GET' }],
-    ];
-    let log = '';
-    for (const [label, url, opts] of tries) {
-      try {
-        const r = await fetch(url, { ...opts, credentials: 'include' });
-        const text = (await r.text()).slice(0, 300);
-        log += label + '\n→ ' + r.status + ' ' + text.replace(/\s+/g,' ') + '\n\n';
-      } catch (e) {
-        log += label + '\n→ ERROR ' + e.message + '\n\n';
+    try {
+      const r = await fetch(PANEL_URL, { credentials: 'include' });
+      const html = await r.text();
+      let log = 'panel page ' + r.status + ', ' + html.length + ' bytes\n\n';
+      const urls = new Set();
+      for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
+        if (/artifact|space|ping|iframe|embed/i.test(m[1])) urls.add(m[1]);
       }
+      log += 'interesting src/href:\n' + ([...urls].join('\n') || '(none)') + '\n\n';
+      const hits = new Set();
+      for (const m of html.matchAll(/[^"\\ ]*(?:mai-ping-board|\/actions)[^"\\ ]*/g)) {
+        hits.add(m[0].slice(0, 200));
+        if (hits.size > 25) break;
+      }
+      log += 'strings with mai-ping-board or /actions:\n' + ([...hits].join('\n') || '(none)');
       out.textContent = log;
+    } catch (e) {
+      out.textContent = 'ERROR ' + e.message;
     }
   }
 
