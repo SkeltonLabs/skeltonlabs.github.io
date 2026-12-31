@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      3.4.0
+// @version      4.0.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -224,10 +224,21 @@
     date.style.cssText = 'font-size:17px;letter-spacing:2px;text-align:center;color:#67e8f9;text-transform:uppercase;margin-bottom:18px;';
     rail.appendChild(date);
 
-    const status = document.createElement('div');
+    const status = document.createElement('button');
     status.setAttribute('data-mai-status', '1');
-    status.style.cssText = 'font-size:19px;font-weight:700;text-align:center;padding:14px;border-radius:16px;background:#0b1e3a;border:2px solid #164e63;margin-bottom:18px;';
-    status.textContent = 'Waiting for panel tab…';
+    status.style.cssText = 'width:100%;font-size:21px;font-weight:800;text-align:center;padding:18px 14px;border-radius:16px;background:#0b1e3a;border:2px solid #22d3ee;color:#e0f2fe;margin-bottom:18px;cursor:pointer;touch-action:manipulation;min-height:72px;';
+    const renderSlider = () => {
+      const on = localStorage.getItem('mai-quest-active') === '1';
+      status.textContent = on ? 'Quest active — chimes ON' : 'Quest chimes OFF — tap to turn on';
+      status.style.background = on ? '#0369a1' : '#0b1e3a';
+    };
+    status.addEventListener('click', () => {
+      const on = localStorage.getItem('mai-quest-active') === '1';
+      localStorage.setItem('mai-quest-active', on ? '0' : '1');
+      ensureAudio(); renderSlider();
+      if (!on) chime();
+    });
+    renderSlider();
     rail.appendChild(status);
 
     const soundBtn = document.createElement('button');
@@ -269,10 +280,7 @@
     const date = rail.querySelector('[data-mai-date]');
     if (clock) clock.textContent = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     if (date) date.textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
-    const status = rail.querySelector('[data-mai-status]');
-    if (status && lastHeard && Date.now() - lastHeard > 12000) {
-      status.textContent = 'Panel tab not responding — is it open?';
-    }
+
   }
 
   function injectButton() {
@@ -346,6 +354,24 @@
     };
     setTimeout(() => channel.postMessage({ type: 'request-state' }), 1500);
   }
+
+  // Watch chat for new Mai messages: tail-text change, one chime per burst.
+  let lastTail = '';
+  let lastChimeAt = 0;
+  setInterval(() => {
+    if (localStorage.getItem('mai-quest-active') !== '1') return;
+    const main = document.querySelector('main') || document.body;
+    const text = (main.innerText || '').replace(/\s+/g, ' ');
+    const tail = text.slice(-400);
+    if (lastTail && tail !== lastTail && Date.now() - lastChimeAt > 12000) {
+      lastChimeAt = Date.now();
+      chime();
+      const rail = document.getElementById(RAIL_ID);
+      const pings = rail && rail.querySelector('[data-mai-pings]');
+      if (pings) pings.textContent = 'New message in chat · ' + new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    }
+    lastTail = tail;
+  }, 2000);
 
   console.log('[Mai Quest Panel] overlay running on', location.href);
   inject();
