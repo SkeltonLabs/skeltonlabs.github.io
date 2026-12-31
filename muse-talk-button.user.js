@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      3.2.0
+// @version      3.3.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -23,8 +23,20 @@
   // ---------- Panel tab: relay mode ----------
   // The Space runs in a sealed frame; the host page DOM around it still
   // shows the panel (host-rendered), so scrape visible text sections.
-  // Host library page: stay silent (the frame inside relays).
-  if (location.pathname.startsWith(PANEL_PATH)) return;
+  // Host library page: listen to the frame bridge, relay summaries.
+  if (location.pathname.startsWith(PANEL_PATH)) {
+    if (!channel) return;
+    setInterval(() => channel.postMessage({ type: 'heartbeat', at: Date.now(), from: 'host' }), 3000);
+    window.addEventListener('message', (e) => {
+      try {
+        const d = e.data;
+        const summary = typeof d === 'string' ? d.slice(0, 300)
+          : JSON.stringify(d).slice(0, 600);
+        channel.postMessage({ type: 'bridge-message', at: Date.now(), origin: e.origin, summary });
+      } catch (err) { /* ignore */ }
+    });
+    return;
+  }
   // Any frame showing the panel (cvm-frame or its blob child): relay state.
   const looksLikePanel = () => document.body && /Quest active/.test(document.body.innerText || '');
   if (location.pathname.startsWith('/api/hatch/cvm-frame') || location.protocol === 'blob:' || looksLikePanel()) {
@@ -295,6 +307,15 @@
     channel.onmessage = (e) => {
       const d = e.data || {};
       lastHeard = Date.now();
+      if (d.type === 'bridge-message') {
+        const rail3 = document.getElementById(RAIL_ID);
+        if (!rail3) return;
+        const pings3 = rail3.querySelector('[data-mai-pings]');
+        const status3 = rail3.querySelector('[data-mai-status]');
+        if (status3) status3.textContent = 'Bridge message from panel frame';
+        if (pings3) pings3.textContent = (d.origin || '') + '\n' + (d.summary || '');
+        return;
+      }
       if (d.type === 'action-capture') {
         const rail2 = document.getElementById(RAIL_ID);
         if (!rail2) return;
