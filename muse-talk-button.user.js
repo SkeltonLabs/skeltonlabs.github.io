@@ -1,10 +1,11 @@
 // ==UserScript==
-// @name         Muse Talk Button (Quest)
+// @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      1.0.1
-// @description  Injects a large "Talk to Mai" button on muse.ai that clicks the site's own voice-call (phone) icon. Scoped to muse.ai only.
+// @version      2.0.0
+// @description  Large "Talk to Mai" button plus the Quest Panel embedded as a collapsible right rail on muse.ai. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
+// @exclude      https://muse.ai/library/artifacts/mai-ping-board*
 // @grant        none
 // @run-at       document-idle
 // @downloadURL  https://skeltonlabs.github.io/muse-talk-button.user.js
@@ -15,12 +16,11 @@
   'use strict';
 
   const BTN_ID = 'mai-talk-button';
+  const RAIL_ID = 'mai-quest-panel-rail';
+  const PANEL_URL = 'https://muse.ai/library/artifacts/mai-ping-board';
+  const RAIL_W = 360;
+  let railOpen = localStorage.getItem('mai-rail-open') !== '0';
 
-  // Find the site's voice-call button. Muse's UI changes over time, so we
-  // try several signals in order and take the first match:
-  //  1. aria-label / title mentioning call, voice, or talk
-  //  2. a button in the top-right header area containing an SVG
-  //     (the phone icon sits top-right, next to invite/gift)
   function findCallButton() {
     const candidates = document.querySelectorAll('button, [role="button"], a');
     for (const el of candidates) {
@@ -35,12 +35,11 @@
         return el;
       }
     }
-    // Fallback: top-right-most small icon button in the header.
     let best = null;
     for (const el of document.querySelectorAll('button')) {
       if (el.id === BTN_ID) continue;
       const r = el.getBoundingClientRect();
-      if (r.top < 90 && r.right > window.innerWidth - 220 &&
+      if (r.top < 90 && r.right > window.innerWidth - RAIL_W - 220 &&
           r.width >= 28 && r.width <= 64 && r.height >= 28 && r.height <= 64 &&
           el.querySelector('svg')) {
         if (!best || r.right > best.getBoundingClientRect().right) best = el;
@@ -50,9 +49,6 @@
   }
 
   function press(el) {
-    // Full pointer sequence: some React handlers listen for pointerdown,
-    // not just click. Synthetic events are untrusted (isTrusted=false);
-    // if muse.ai ignores them, this is where it will fail.
     const r = el.getBoundingClientRect();
     const opts = {
       bubbles: true, cancelable: true, composed: true,
@@ -66,7 +62,57 @@
     el.click();
   }
 
-  function inject() {
+  function layout() {
+    const rail = document.getElementById(RAIL_ID);
+    const btn = document.getElementById(BTN_ID);
+    if (rail) {
+      rail.style.transform = railOpen ? 'translateX(0)' : `translateX(${RAIL_W}px)`;
+      const tab = rail.querySelector('[data-mai-tab]');
+      if (tab) tab.textContent = railOpen ? '▶' : '◀ Panel';
+    }
+    if (btn) btn.style.right = (railOpen ? RAIL_W + 24 : 24) + 'px';
+  }
+
+  function injectRail() {
+    if (document.getElementById(RAIL_ID)) return;
+    const rail = document.createElement('div');
+    rail.id = RAIL_ID;
+    rail.style.cssText = [
+      'position:fixed', 'top:0', 'right:0', 'height:100vh',
+      `width:${RAIL_W}px`, 'z-index:2147483646',
+      'background:#050914', 'border-left:2px solid #164e63',
+      'box-shadow:-8px 0 32px rgba(0,0,0,.6)',
+      'transition:transform .25s ease',
+    ].join(';');
+
+    const tab = document.createElement('button');
+    tab.setAttribute('data-mai-tab', '1');
+    tab.textContent = '▶';
+    tab.style.cssText = [
+      'position:absolute', 'left:-56px', 'top:45%', 'width:56px',
+      'min-height:120px', 'font-size:20px', 'font-weight:700',
+      'border-radius:16px 0 0 16px', 'border:2px solid #22d3ee',
+      'border-right:none', 'background:#0b1e3a', 'color:#e0f2fe',
+      'cursor:pointer', 'touch-action:manipulation',
+      '-webkit-tap-highlight-color:transparent',
+    ].join(';');
+    tab.addEventListener('click', () => {
+      railOpen = !railOpen;
+      localStorage.setItem('mai-rail-open', railOpen ? '1' : '0');
+      layout();
+    });
+
+    const frame = document.createElement('iframe');
+    frame.src = PANEL_URL;
+    frame.style.cssText = 'width:100%;height:100%;border:none;display:block;';
+    frame.setAttribute('allow', 'autoplay; microphone');
+
+    rail.appendChild(tab);
+    rail.appendChild(frame);
+    document.body.appendChild(rail);
+  }
+
+  function injectButton() {
     if (document.getElementById(BTN_ID)) return;
     const btn = document.createElement('button');
     btn.id = BTN_ID;
@@ -78,6 +124,7 @@
       'border:2px solid #22d3ee', 'background:#0b1e3a', 'color:#e0f2fe',
       'box-shadow:0 0 24px rgba(34,211,238,.45)', 'cursor:pointer',
       'touch-action:manipulation', '-webkit-tap-highlight-color:transparent',
+      'transition:right .25s ease',
     ].join(';');
     btn.addEventListener('click', () => {
       const target = findCallButton();
@@ -93,9 +140,14 @@
     document.body.appendChild(btn);
   }
 
-  console.log('[Mai Talk Button] script running on', location.href);
+  function inject() {
+    injectRail();
+    injectButton();
+    layout();
+  }
+
+  console.log('[Mai Quest Panel] script running on', location.href);
   inject();
-  // Muse is a SPA; keep re-injecting if a re-render wipes the button.
   setInterval(inject, 1000);
   if (document.body) {
     new MutationObserver(() => inject())
