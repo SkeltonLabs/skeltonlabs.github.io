@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      4.5.0
+// @version      4.6.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -316,39 +316,34 @@
     layout();
   }
 
-  // Watch chat for new messages: count message-like blocks in the
-  // scrollable message list; chime only when the count grows.
-  let lastCount = -1;
+  // Watch chat: chime when the message list's scroll height grows
+  // (a new message landed). Timestamps/sidebar don't change it.
+  let lastHeight = -1;
   let lastChimeAt = 0;
-  function messageCount() {
+  function listHeight() {
     const main = document.querySelector('main') || document.body;
     let best = 0;
     for (const el of main.querySelectorAll('div')) {
       if (el.scrollHeight > el.clientHeight + 200 && el.clientHeight > 300) {
-        let n = 0;
-        for (const child of el.children) {
-          if ((child.innerText || '').trim().length > 10) n++;
-        }
-        if (n > best) best = n;
+        if (el.scrollHeight > best) best = el.scrollHeight;
       }
     }
     return best;
   }
   setInterval(() => {
-    const count = messageCount();
-    if (lastCount >= 0 && count > lastCount
+    const h = listHeight();
+    const rail2 = document.getElementById(RAIL_ID);
+    const notifs = rail2 && rail2.querySelector('[data-mai-notifs]');
+    if (notifs) notifs.textContent = 'list height: ' + h;
+    if (lastHeight > 0 && h > lastHeight + 40
         && localStorage.getItem('mai-quest-active') === '1'
         && Date.now() - lastChimeAt > 8000) {
       lastChimeAt = Date.now();
       chime();
-      const rail = document.getElementById(RAIL_ID);
-      const pings = rail && rail.querySelector('[data-mai-pings]');
+      const pings = rail2 && rail2.querySelector('[data-mai-pings]');
       if (pings) pings.textContent = 'New message in chat \u00b7 ' + new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     }
-    if (count > 0) lastCount = count;
-    const rail2 = document.getElementById(RAIL_ID);
-    const notifs = rail2 && rail2.querySelector('[data-mai-notifs]');
-    if (notifs) notifs.textContent = 'msg count: ' + count;
+    if (h > 0) lastHeight = h;
   }, 2000);
 
   console.log('[Mai Quest Panel] overlay running on', location.href);
