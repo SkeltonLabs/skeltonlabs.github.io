@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      3.1.0
+// @version      3.2.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -58,6 +58,22 @@
         lastSent = '';
         channel.postMessage(snapshot());
       }
+    };
+    // Intercept the panel's own data calls (its text is sealed in a blob frame).
+    const origFetch = window.fetch;
+    window.fetch = async function (...args) {
+      const res = await origFetch.apply(this, args);
+      try {
+        const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+        const body = args[1] && args[1].body ? String(args[1].body).slice(0, 200) : '';
+        if (/action/i.test(url) || /listpings|getnotifications|getboardstate/i.test(body)) {
+          const clone = res.clone();
+          clone.text().then((txt) => {
+            channel.postMessage({ type: 'action-capture', at: Date.now(), url: url.slice(0, 160), req: body, res: txt.slice(0, 3000) });
+          }).catch(() => {});
+        }
+      } catch (e) { /* ignore */ }
+      return res;
     };
     console.log('[Mai Quest Panel] relay mode on panel tab');
     return;
@@ -279,6 +295,15 @@
     channel.onmessage = (e) => {
       const d = e.data || {};
       lastHeard = Date.now();
+      if (d.type === 'action-capture') {
+        const rail2 = document.getElementById(RAIL_ID);
+        if (!rail2) return;
+        const pings2 = rail2.querySelector('[data-mai-pings]');
+        const status2 = rail2.querySelector('[data-mai-status]');
+        if (status2) status2.textContent = 'Captured panel data call';
+        if (pings2) pings2.textContent = d.url + '\nREQ ' + d.req + '\nRES ' + d.res;
+        return;
+      }
       if (d.type !== 'panel-state') return;
       const rail = document.getElementById(RAIL_ID);
       if (!rail) return;
