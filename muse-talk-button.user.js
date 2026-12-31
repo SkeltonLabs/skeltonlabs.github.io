@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      4.4.0
+// @version      4.5.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -346,6 +346,9 @@
       if (pings) pings.textContent = 'New message in chat \u00b7 ' + new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     }
     if (count > 0) lastCount = count;
+    const rail2 = document.getElementById(RAIL_ID);
+    const notifs = rail2 && rail2.querySelector('[data-mai-notifs]');
+    if (notifs) notifs.textContent = 'msg count: ' + count;
   }, 2000);
 
   console.log('[Mai Quest Panel] overlay running on', location.href);
