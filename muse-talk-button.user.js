@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      5.4.1
+// @version      5.5.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -263,6 +263,10 @@
       btn.style.background = inCall ? '#450a0a' : '#0b1e3a';
       btn.style.color = inCall ? '#fecaca' : '#e0f2fe';
     }
+    const pb2 = document.getElementById('mai-panel-btn');
+    if (pb2 && !/Opening|Closing|not found/.test(pb2.textContent)) {
+      pb2.textContent = panelOpen() ? 'Close Panel' : 'Open Panel';
+    }
 
   }
 
@@ -317,7 +321,16 @@
       pb.style.cssText = 'width:100%;min-height:80px;padding:14px;font-size:26px;font-weight:700;border-radius:24px;border:2px solid #22d3ee;background:#0b1e3a;color:#e0f2fe;cursor:pointer;touch-action:manipulation;margin-bottom:18px;';
       pb.addEventListener('click', () => {
         ensureAudio();
-        if (openPanel()) { pb.textContent = 'Opening…'; setTimeout(() => { pb.textContent = 'Open Panel'; }, 3000); return; }
+        if (panelOpen()) {
+          for (const el of document.querySelectorAll('button, a, [role="button"], [role="link"]')) {
+            if (el.closest && el.closest('#' + RAIL_ID)) continue;
+            if ((el.getAttribute('aria-label') || '') === 'Quest Panel') { press(el); break; }
+          }
+          pb.textContent = 'Closing…';
+          setTimeout(() => { pb.textContent = 'Open Panel'; }, 3000);
+          return;
+        }
+        if (openPanel()) { pb.textContent = 'Opening…'; setTimeout(() => { pb.textContent = 'Close Panel'; }, 3000); return; }
         pb.textContent = 'Panel not found yet';
         let dbg = document.getElementById('mai-debug');
         if (!dbg) { dbg = document.createElement('div'); dbg.id = 'mai-debug'; dbg.style.cssText = 'font-size:14px;color:#fca5a5;white-space:pre-wrap;word-break:break-word;margin-bottom:18px;'; rail.appendChild(dbg); }
