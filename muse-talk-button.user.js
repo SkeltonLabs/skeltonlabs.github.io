@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      3.0.0
+// @version      3.1.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -25,13 +25,14 @@
   // shows the panel (host-rendered), so scrape visible text sections.
   // Host library page: stay silent (the frame inside relays).
   if (location.pathname.startsWith(PANEL_PATH)) return;
-  // The Space's own frame page: relay its visible state.
-  if (location.pathname.startsWith('/api/hatch/cvm-frame')) {
+  // Any frame showing the panel (cvm-frame or its blob child): relay state.
+  const looksLikePanel = () => document.body && /Quest active/.test(document.body.innerText || '');
+  if (location.pathname.startsWith('/api/hatch/cvm-frame') || location.protocol === 'blob:' || looksLikePanel()) {
     if (!channel) return;
     let lastSent = '';
     function snapshot() {
       const text = document.body ? document.body.innerText : '';
-      const sliderOn = /Quest active[\s\S]{0,40}\bON\b/.test(text);
+      const sliderOn = /Quest active[\s\S]{0,80}\bON\b/.test(text);
       // Pings section: between PINGS header and NOTIFICATIONS (if present)
       let pings = '';
       const pIdx = text.search(/\bPINGS\b/);
@@ -43,9 +44,10 @@
       let notifs = '';
       const nIdx2 = text.search(/\bNOTIFICATIONS\b/i);
       if (nIdx2 >= 0) notifs = text.slice(nIdx2 + 13).trim().slice(0, 2000);
-      return { type: 'panel-state', at: Date.now(), sliderOn, pings, notifs };
+      return { type: 'panel-state', at: Date.now(), sliderOn, pings, notifs, debug: location.href.slice(0,60) + ' len=' + text.length + ' head=' + text.slice(0,120).replace(/\n/g,' / ') };
     }
     setInterval(() => {
+      if (!looksLikePanel()) { channel.postMessage({ type: 'heartbeat', at: Date.now() }); return; }
       const s = snapshot();
       const key = s.sliderOn + '|' + s.pings + '|' + s.notifs;
       if (key !== lastSent) { lastSent = key; channel.postMessage(s); }
@@ -283,7 +285,7 @@
       const status = rail.querySelector('[data-mai-status]');
       const pings = rail.querySelector('[data-mai-pings]');
       const notifs = rail.querySelector('[data-mai-notifs]');
-      if (status) status.textContent = d.sliderOn ? 'Quest active — chimes on' : 'Quest slider OFF on panel';
+      if (status) status.textContent = d.sliderOn ? 'Quest active — chimes on' : 'Quest slider OFF on panel [' + (d.debug || '') + ']';
       if (pings) pings.textContent = d.pings || '—';
       if (notifs) notifs.textContent = d.notifs || '—';
       if (lastPingKey !== null && d.pings !== lastPingKey && d.sliderOn) chime();
