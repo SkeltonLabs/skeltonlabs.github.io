@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      5.2.1
+// @version      5.3.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -379,17 +379,13 @@
     return false;
   }
   function openPanel() {
-    for (const el of document.querySelectorAll('button, [role="button"], a, [role="link"], [role="listitem"], li, div, span')) {
-      if (el.closest && el.closest('#' + RAIL_ID)) continue;
-      const t = (el.textContent || '').trim().replace(/\s+/g, ' ');
-      if (t === 'Quest Panel') { press(el); return true; }
-    }
-    for (const el of document.querySelectorAll('button, [role="button"], a, [role="link"], [role="listitem"], li')) {
-      if (el.closest && el.closest('#' + RAIL_ID)) continue;
-      const t = (el.textContent || '').trim().replace(/\s+/g, ' ');
-      if (t.includes('Quest Panel') && t.length < 60) { press(el); return true; }
-    }
-    return false;
+    const a = document.createElement('a');
+    a.href = 'https://muse.ai/library/artifacts/mai-ping-board';
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return true;
   }
   let autoTries = 0;
   const autoTimer = setInterval(() => {
