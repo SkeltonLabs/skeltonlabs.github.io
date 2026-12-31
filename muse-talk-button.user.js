@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      5.0.0
+// @version      5.0.1
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -258,8 +258,7 @@
     if (btn) {
       const inCall = !!findEndButton();
       const label = inCall ? 'End Call' : '🎙 Talk to Mai';
-      if (btn.textContent !== label && !/Calling|Ending|not found/.test(btn.textContent)) btn.textContent = label;
-      if (!/Calling|Ending/.test(btn.textContent)) btn.textContent = label;
+      btn.textContent = label;
       btn.style.borderColor = inCall ? '#f87171' : '#22d3ee';
       btn.style.background = inCall ? '#450a0a' : '#0b1e3a';
       btn.style.color = inCall ? '#fecaca' : '#e0f2fe';
