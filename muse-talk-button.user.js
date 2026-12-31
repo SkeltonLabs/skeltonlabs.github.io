@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      5.5.1
+// @version      5.5.2
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -322,24 +322,11 @@
       pb.addEventListener('click', () => {
         ensureAudio();
         if (panelOpen()) {
-          let closed = false;
+          
           for (const el of document.querySelectorAll('button, [role="button"]')) {
             if (el.closest && el.closest('#' + RAIL_ID)) continue;
             const lab = (el.getAttribute('aria-label') || el.getAttribute('title') || '').toLowerCase();
-            if (/close.*(panel|space|artifact|tab)|^(close|dismiss)$/.test(lab)) { press(el); closed = true; break; }
-          }
-          if (!closed) {
-            const dbg2 = document.createElement('div');
-            dbg2.style.cssText = 'font-size:14px;color:#fca5a5;white-space:pre-wrap;word-break:break-word;margin-bottom:18px;';
-            const hits = [];
-            for (const el of document.querySelectorAll('button, [role="button"]')) {
-              const r = el.getBoundingClientRect();
-              if (r.top > 160 || r.width === 0) continue;
-              const lab = el.getAttribute('aria-label') || el.getAttribute('title') || (el.textContent || '').trim();
-              if (lab) hits.push(Math.round(r.left) + ':' + lab.slice(0, 30));
-            }
-            dbg2.textContent = 'top buttons: ' + hits.join(' | ');
-            document.getElementById(RAIL_ID).appendChild(dbg2);
+            if (/close.*(panel|space|artifact|tab)|^(close|dismiss)$/.test(lab)) { press(el); break; }
           }
           pb.textContent = 'Closing…';
           setTimeout(() => { pb.textContent = 'Open Panel'; }, 3000);
