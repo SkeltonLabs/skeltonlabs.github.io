@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      4.7.0
+// @version      4.8.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -229,7 +229,7 @@
     status.style.cssText = 'width:100%;font-size:21px;font-weight:800;text-align:center;padding:18px 14px;border-radius:16px;background:#0b1e3a;border:2px solid #22d3ee;color:#e0f2fe;margin-bottom:18px;cursor:pointer;touch-action:manipulation;min-height:72px;';
     const renderSlider = () => {
       const on = localStorage.getItem('mai-quest-active') === '1';
-      status.textContent = on ? 'Quest active — chimes ON' : 'Quest chimes OFF — tap to turn on';
+      status.textContent = on ? 'Chimes ON' : 'Chimes OFF';
       status.style.background = on ? '#0369a1' : '#0b1e3a';
     };
     status.addEventListener('click', () => {
@@ -242,16 +242,6 @@
     rail.appendChild(status);
 
 
-    const pingsHead = document.createElement('div');
-    pingsHead.textContent = 'LAST MESSAGE';
-    pingsHead.style.cssText = 'font-size:15px;letter-spacing:3px;color:#67e8f9;margin-bottom:8px;';
-    rail.appendChild(pingsHead);
-
-    const pings = document.createElement('div');
-    pings.setAttribute('data-mai-pings', '1');
-    pings.style.cssText = 'font-size:19px;white-space:pre-wrap;word-break:break-word;background:#0b1e3a;border:1px solid #164e63;border-radius:16px;padding:14px;margin-bottom:18px;min-height:80px;';
-    pings.textContent = '—';
-    rail.appendChild(pings);
 
     document.body.appendChild(rail);
   }
@@ -327,8 +317,6 @@
         && Date.now() - lastChimeAt > 8000) {
       lastChimeAt = Date.now();
       chime();
-      const pings = rail2 && rail2.querySelector('[data-mai-pings]');
-      if (pings) pings.textContent = 'New message in chat \u00b7 ' + new Date().toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     }
     if (h > 0) lastHeight = h;
   }, 2000);
