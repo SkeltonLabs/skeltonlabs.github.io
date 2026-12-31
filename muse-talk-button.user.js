@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      4.9.0
+// @version      5.0.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -254,6 +254,16 @@
     const date = rail.querySelector('[data-mai-date]');
     if (clock) clock.textContent = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
     if (date) date.textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    const btn = document.getElementById(BTN_ID);
+    if (btn) {
+      const inCall = !!findEndButton();
+      const label = inCall ? 'End Call' : '🎙 Talk to Mai';
+      if (btn.textContent !== label && !/Calling|Ending|not found/.test(btn.textContent)) btn.textContent = label;
+      if (!/Calling|Ending/.test(btn.textContent)) btn.textContent = label;
+      btn.style.borderColor = inCall ? '#f87171' : '#22d3ee';
+      btn.style.background = inCall ? '#450a0a' : '#0b1e3a';
+      btn.style.color = inCall ? '#fecaca' : '#e0f2fe';
+    }
 
   }
 
@@ -284,31 +294,21 @@
     ].join(';');
     btn.addEventListener('click', () => {
       ensureAudio();
+      const endTarget = findEndButton();
+      if (endTarget) {
+        press(endTarget);
+        btn.textContent = 'Ending…';
+        return;
+      }
       const target = findCallButton();
       if (target) {
         press(target);
         btn.textContent = '🎙 Calling…';
-        setTimeout(() => { btn.textContent = '🎙 Talk to Mai'; }, 4000);
       } else {
         btn.textContent = '⚠ Call button not found';
-        setTimeout(() => { btn.textContent = '🎙 Talk to Mai'; }, 4000);
       }
     });
 
-    if (!document.getElementById('mai-end-btn')) {
-      const end = document.createElement('button');
-      end.id = 'mai-end-btn';
-      end.textContent = 'End Call';
-      end.style.cssText = 'width:100%;min-height:90px;padding:16px;font-size:28px;font-weight:700;border-radius:24px;border:2px solid #f87171;background:#450a0a;color:#fecaca;cursor:pointer;touch-action:manipulation;margin-bottom:18px;';
-      end.addEventListener('click', () => {
-        const target = findEndButton();
-        if (target) { press(target); end.textContent = 'Ending…'; }
-        else end.textContent = 'No call active';
-        setTimeout(() => { end.textContent = 'End Call'; }, 4000);
-      });
-      const railEl = document.getElementById(RAIL_ID);
-      if (railEl) railEl.appendChild(end);
-    }
     const rail = document.getElementById(RAIL_ID);
     const status = rail && rail.querySelector('[data-mai-status]');
     if (rail && status) status.after(btn);
