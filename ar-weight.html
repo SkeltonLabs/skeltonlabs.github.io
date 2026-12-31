@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Weight HUD — SkeltonLabs</title>
+<style>
+  body { margin:0; font-family:system-ui,sans-serif; background:#050914; color:#e0f2fe;
+         padding:24px; font-size:20px; line-height:1.5; }
+  h1 { color:#22d3ee; letter-spacing:.06em; font-size:30px; }
+  button { display:block; width:100%; min-height:110px; margin-top:24px;
+           font-size:32px; font-weight:700; border-radius:24px; cursor:pointer;
+           border:2px solid #22d3ee; background:#0b1e3a; color:#e0f2fe;
+           box-shadow:0 0 24px rgba(34,211,238,.4); }
+  #log { margin-top:20px; font-size:17px; color:#a5f3fc; white-space:pre-wrap; }
+</style>
+</head>
+<body>
+<h1>WEIGHT HUD</h1>
+<p>Floating panels: scale, trend, pace, milestone ladder, journey bar, and the
+run as a 3D line you can walk around. Point at a panel, hold the trigger, and
+drag it wherever you want. Release to drop it.</p>
+<button id="enterAr">Enter AR</button>
+<button id="enterVr">Enter VR</button>
+<div id="log"></div>
+<script type="importmap">
+{ "imports": { "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js" } }
+</script>
+<script type="module">
+import * as THREE from 'three';
+const log = (m) => { document.getElementById('log').textContent += m + '\n'; };
+
+// ---- data snapshot Dec 31, 2026 ----
+const WEEKLY = [267,265.5,259.5,258,255,252,247.5,245,241,238.5,233.5,231,226.5,225.5];
+const LADDER = [
+  ['220 lbs','6.6 to go','~Jan 13, 2027'],
+  ['215 lbs','11.6 to go','~Jan 23, 2027'],
+  ['200 lbs','26.6 to go','~Feb 21, 2027'],
+  ['185 lbs','41.6 to go','~Mar 23, 2027'],
+  ['165 lbs','61.6 to go','~May 1, 2027'],
+  ['150 lbs','76.6 to go','~May 30, 2027'],
+];
+
+function panelTexture(draw, w = 1024, h = 640) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = 'rgba(5,18,38,0.88)';
+  g.beginPath(); g.roundRect(6, 6, w - 12, h - 12, 42); g.fill();
+  g.strokeStyle = '#22d3ee'; g.lineWidth = 5;
+  g.beginPath(); g.roundRect(6, 6, w - 12, h - 12, 42); g.stroke();
+  draw(g, w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.anisotropy = 4;
+  return t;
+}
+function makePanel(tex, w, h) {
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(w, h),
+    new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide })
+  );
+  m.userData.draggable = true;
+  return m;
+}
+
+const statsTex = panelTexture((g, w, h) => {
+  g.fillStyle = '#67e8f9'; g.font = '700 54px system-ui'; g.fillText('DEC 31, 2026', 56, 96);
+  g.fillStyle = '#ffffff'; g.font = '800 150px system-ui'; g.fillText('225.5', 48, 262);
+  g.fillStyle = '#a5f3fc'; g.font = '600 52px system-ui';
+  g.fillText('lbs  ·  −1.5 vs yesterday', 56, 340);
+  g.font = '500 50px system-ui'; g.fillStyle = '#e0f2fe';
+  g.fillText('Trend (7-day): 226.6', 56, 440);
+  g.fillText('Pace (28-day): −3.58/wk', 56, 518);
+  g.fillText('Streak: 89 days · −41.5', 56, 596);
+});
+const ladderTex = panelTexture((g, w, h) => {
+  g.fillStyle = '#67e8f9'; g.font = '700 54px system-ui'; g.fillText('MILESTONE LADDER', 56, 92);
+  g.font = '600 50px system-ui';
+  LADDER.forEach((r, i) => {
+    const y = 186 + i * 76;
+    g.fillStyle = '#ffffff'; g.fillText(r[0], 56, y);
+    g.fillStyle = '#a5f3fc'; g.fillText(r[1], 380, y);
+    g.fillStyle = '#e0f2fe'; g.fillText(r[2], 660, y);
+  });
+});
+const journeyTex = panelTexture((g, w, h) => {
+  g.fillStyle = '#67e8f9'; g.font = '700 54px system-ui'; g.fillText('THE JOURNEY · 267 → 150', 56, 96);
+  g.fillStyle = '#ffffff'; g.font = '800 140px system-ui'; g.fillText('35%', 48, 270);
+  g.fillStyle = '#a5f3fc'; g.font = '600 50px system-ui';
+  g.fillText('41.5 of 117 lbs · 75.5 to go', 56, 356);
+  g.fillText('15.5% of starting bodyweight gone', 56, 430);
+  g.fillStyle = '#1e3a5f'; g.beginPath(); g.roundRect(56, 486, w - 112, 64, 32); g.fill();
+  g.fillStyle = '#7c3aed'; g.beginPath(); g.roundRect(56, 486, (w - 112) * 0.355, 64, 32); g.fill();
+}, 1024, 640);
+
+async function enter(mode) {
+  log('Requesting ' + mode + ' …');
+  let session;
+  try {
+    session = await navigator.xr.requestSession(mode, {
+      optionalFeatures: ['local-floor', 'bounded-floor', 'hand-tracking']
+    });
+  } catch (e) { log('Failed: ' + e.message); return; }
+
+  const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true });
+  renderer.setSize(innerWidth, innerHeight);
+  renderer.xr.enabled = true;
+  document.body.appendChild(renderer.domElement);
+  await renderer.xr.setSession(session);
+
+  const scene = new THREE.Scene();
+  if (mode === 'immersive-vr') scene.background = new THREE.Color(0x050914);
+  const camera = new THREE.PerspectiveCamera(70, innerWidth / innerHeight, 0.05, 50);
+
+  const group = new THREE.Group();
+  scene.add(group);
+
+  const stats = makePanel(statsTex, 0.85, 0.53);
+  stats.position.set(-0.75, 1.55, -1.5); stats.rotation.y = 0.35;
+  const ladder = makePanel(ladderTex, 0.95, 0.59);
+  ladder.position.set(0.55, 1.55, -1.6); ladder.rotation.y = -0.25;
+  const journey = makePanel(journeyTex, 0.95, 0.59);
+  journey.position.set(-0.1, 0.85, -1.45);
+  group.add(stats, ladder, journey);
+
+  // 3D weight line: weekly points, floating ribbon with posts down to 215 goal plane
+  const pts = WEEKLY.map((wgt, i) => new THREE.Vector3(
+    -1.05 + i * (2.1 / (WEEKLY.length - 1)),
+    0.55 + (wgt - 215) * 0.011,
+    -2.3
+  ));
+  const line = new THREE.Line(
+    new THREE.BufferGeometry().setFromPoints(pts),
+    new THREE.LineBasicMaterial({ color: 0x22d3ee })
+  );
+  group.add(line);
+  const dotGeo = new THREE.SphereGeometry(0.016, 16, 16);
+  const dotMat = new THREE.MeshBasicMaterial({ color: 0x67e8f9 });
+  pts.forEach(p => { const d = new THREE.Mesh(dotGeo, dotMat); d.position.copy(p); group.add(d); });
+  // 215 goal plane
+  const goal = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.3, 0.5),
+    new THREE.MeshBasicMaterial({ color: 0x7c3aed, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+  );
+  goal.rotation.x = -Math.PI / 2;
+  goal.position.set(0, 0.55, -2.3);
+  group.add(goal);
+  const goalTex = panelTexture((g, w, h) => {
+    g.fillStyle = '#c4b5fd'; g.font = '800 150px system-ui'; g.textAlign = 'center';
+    g.fillText('215', w / 2, h / 2 + 52);
+  }, 512, 256);
+  const goalLabel = makePanel(goalTex, 0.4, 0.2);
+  goalLabel.position.set(1.35, 0.62, -2.3); goalLabel.rotation.y = -0.4;
+  group.add(goalLabel);
+
+  // controllers + lasers + drag
+  const raycaster = new THREE.Raycaster();
+  const draggables = [stats, ladder, journey, goalLabel];
+  for (let i = 0; i < 2; i++) {
+    const ctrl = renderer.xr.getController(i);
+    const laser = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -3)]),
+      new THREE.LineBasicMaterial({ color: 0x22d3ee, transparent: true, opacity: 0.7 })
+    );
+    ctrl.add(laser);
+    scene.add(ctrl);
+    let grabbed = null, grabDist = 0;
+    ctrl.addEventListener('selectstart', () => {
+      const m = new THREE.Matrix4().identity().extractRotation(ctrl.matrixWorld);
+      raycaster.ray.origin.setFromMatrixPosition(ctrl.matrixWorld);
+      raycaster.ray.direction.set(0, 0, -1).applyMatrix4(m);
+      const hits = raycaster.intersectObjects(draggables);
+      if (hits.length) {
+        grabbed = hits[0].object;
+        grabDist = hits[0].distance;
+        grabbed.userData.grabOffset = grabbed.position.clone().sub(hits[0].point);
+      }
+    });
+    ctrl.addEventListener('selectend', () => { grabbed = null; });
+    ctrl.userData.tick = () => {
+      if (!grabbed) return;
+      const m = new THREE.Matrix4().identity().extractRotation(ctrl.matrixWorld);
+      const origin = new THREE.Vector3().setFromMatrixPosition(ctrl.matrixWorld);
+      const dir = new THREE.Vector3(0, 0, -1).applyMatrix4(m);
+      const target = origin.add(dir.multiplyScalar(grabDist)).add(grabbed.userData.grabOffset);
+      grabbed.position.lerp(target, 0.35);
+      // face the user while dragging
+      const camPos = new THREE.Vector3();
+      camera.getWorldPosition(camPos);
+      grabbed.lookAt(camPos.x, grabbed.position.y, camPos.z);
+    };
+    scene.add(ctrl);
+    ctrl.userData.isCtrl = true;
+  }
+  const ctrls = scene.children.filter(o => o.userData.isCtrl);
+
+  renderer.setAnimationLoop(() => {
+    ctrls.forEach(c => c.userData.tick());
+    renderer.render(scene, camera);
+  });
+  session.addEventListener('end', () => {
+    renderer.setAnimationLoop(null);
+    renderer.domElement.remove();
+    log('Session ended.');
+  });
+  log('In. Point at a panel, hold trigger, drag.');
+}
+document.getElementById('enterAr').onclick = () => enter('immersive-ar');
+document.getElementById('enterVr').onclick = () => enter('immersive-vr');
+if (!navigator.xr) log('No WebXR in this browser — open in Quest Browser.');
+</script>
+</body>
+</html>
