@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      5.6.0
+// @version      5.7.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -223,6 +223,22 @@
     date.setAttribute('data-mai-date', '1');
     date.style.cssText = 'font-size:17px;letter-spacing:2px;text-align:center;color:#67e8f9;text-transform:uppercase;margin-bottom:18px;';
     rail.appendChild(date);
+
+    const batt = document.createElement('div');
+    batt.setAttribute('data-mai-batt', '1');
+    batt.style.cssText = 'font-size:20px;font-weight:700;text-align:center;color:#67e8f9;margin-bottom:18px;';
+    batt.textContent = 'Battery: …';
+    rail.appendChild(batt);
+    if (navigator.getBattery) {
+      navigator.getBattery().then((b) => {
+        const render = () => { batt.textContent = 'Battery: ' + Math.round(b.level * 100) + '%' + (b.charging ? ' ⚡' : ''); };
+        render();
+        b.addEventListener('levelchange', render);
+        b.addEventListener('chargingchange', render);
+      }).catch(() => { batt.textContent = 'Battery: unavailable'; });
+    } else {
+      batt.textContent = 'Battery: no API';
+    }
 
     const status = document.createElement('button');
     status.setAttribute('data-mai-status', '1');
