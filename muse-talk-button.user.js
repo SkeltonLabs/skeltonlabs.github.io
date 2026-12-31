@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      4.0.0
+// @version      4.1.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -316,43 +316,6 @@
     injectRail();
     injectButton();
     layout();
-  }
-
-  if (channel) {
-    channel.onmessage = (e) => {
-      const d = e.data || {};
-      lastHeard = Date.now();
-      if (d.type === 'bridge-message') {
-        const rail3 = document.getElementById(RAIL_ID);
-        if (!rail3) return;
-        const pings3 = rail3.querySelector('[data-mai-pings]');
-        const status3 = rail3.querySelector('[data-mai-status]');
-        if (status3) status3.textContent = 'Bridge message from panel frame';
-        if (pings3) pings3.textContent = (d.origin || '') + '\n' + (d.summary || '');
-        return;
-      }
-      if (d.type === 'action-capture') {
-        const rail2 = document.getElementById(RAIL_ID);
-        if (!rail2) return;
-        const pings2 = rail2.querySelector('[data-mai-pings]');
-        const status2 = rail2.querySelector('[data-mai-status]');
-        if (status2) status2.textContent = 'Captured panel data call';
-        if (pings2) pings2.textContent = d.url + '\nREQ ' + d.req + '\nRES ' + d.res;
-        return;
-      }
-      if (d.type !== 'panel-state') return;
-      const rail = document.getElementById(RAIL_ID);
-      if (!rail) return;
-      const status = rail.querySelector('[data-mai-status]');
-      const pings = rail.querySelector('[data-mai-pings]');
-      const notifs = rail.querySelector('[data-mai-notifs]');
-      if (status) status.textContent = d.sliderOn ? 'Quest active — chimes on' : 'Quest slider OFF on panel [' + (d.debug || '') + ']';
-      if (pings) pings.textContent = d.pings || '—';
-      if (notifs) notifs.textContent = d.notifs || '—';
-      if (lastPingKey !== null && d.pings !== lastPingKey && d.sliderOn) chime();
-      lastPingKey = d.pings;
-    };
-    setTimeout(() => channel.postMessage({ type: 'request-state' }), 1500);
   }
 
   // Watch chat for new Mai messages: tail-text change, one chime per burst.
