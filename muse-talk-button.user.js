@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      5.5.2
+// @version      5.6.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -186,9 +186,9 @@
     const rail = document.createElement('div');
     rail.id = RAIL_ID;
     rail.style.cssText = [
-      'position:fixed', 'top:0', 'right:0', 'height:100vh',
+      'position:fixed', 'top:12px', 'right:12px', 'height:auto', 'max-height:calc(100vh - 24px)', 'border-radius:24px',
       `width:${RAIL_W}px`, 'z-index:2147483646',
-      'background:#050914', 'border-left:2px solid #164e63',
+      'background:#050914', 'border:2px solid #164e63',
       'box-shadow:-8px 0 32px rgba(0,0,0,.6)',
       'transition:transform .25s ease',
       'color:#e0f2fe', 'font-family:system-ui,sans-serif',
