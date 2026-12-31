@@ -1,11 +1,10 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      2.2.0
+// @version      2.3.0
 // @description  Large "Talk to Mai" button plus the Quest Panel embedded as a collapsible right rail on muse.ai. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
-// @exclude      https://muse.ai/library/artifacts/mai-ping-board*
 // @grant        none
 // @run-at       document-idle
 // @downloadURL  https://skeltonlabs.github.io/muse-talk-button.user.js
@@ -73,26 +72,18 @@
     if (btn) btn.style.right = (railOpen ? RAIL_W + 24 : 24) + 'px';
   }
 
-  async function probe(out) {
-    try {
-      const r = await fetch(PANEL_URL, { credentials: 'include' });
-      const html = await r.text();
-      let log = 'panel page ' + r.status + ', ' + html.length + ' bytes\n\n';
-      const urls = new Set();
-      for (const m of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
-        if (/artifact|space|ping|iframe|embed/i.test(m[1])) urls.add(m[1]);
+  function probe(out) {
+    const lines = ['page: ' + location.href, ''];
+    lines.push('iframes:');
+    for (const f of document.querySelectorAll('iframe')) lines.push('  ' + (f.src || '(no src)'));
+    lines.push('', 'network resources (fetch/xhr-ish):');
+    const seen = new Set();
+    for (const e of performance.getEntriesByType('resource')) {
+      if (['fetch','xmlhttprequest','beacon'].includes(e.initiatorType) || /action|artifact|space/i.test(e.name)) {
+        if (!seen.has(e.name)) { seen.add(e.name); lines.push('  ' + e.initiatorType + ' ' + e.name); }
       }
-      log += 'interesting src/href:\n' + ([...urls].join('\n') || '(none)') + '\n\n';
-      const hits = new Set();
-      for (const m of html.matchAll(/[^"\\ ]*(?:mai-ping-board|\/actions)[^"\\ ]*/g)) {
-        hits.add(m[0].slice(0, 200));
-        if (hits.size > 25) break;
-      }
-      log += 'strings with mai-ping-board or /actions:\n' + ([...hits].join('\n') || '(none)');
-      out.textContent = log;
-    } catch (e) {
-      out.textContent = 'ERROR ' + e.message;
     }
+    out.textContent = lines.join('\n');
   }
 
   function injectRail() {
@@ -127,7 +118,7 @@
     const body = document.createElement('div');
     body.style.cssText = 'color:#e0f2fe;font:16px monospace;padding:16px;white-space:pre-wrap;word-break:break-all;overflow-y:auto;height:100%;box-sizing:border-box;';
     body.textContent = 'Probing panel data endpoint…';
-    probe(body);
+    setTimeout(() => probe(body), 4000); setInterval(() => probe(body), 8000);
 
     rail.appendChild(tab);
     rail.appendChild(body);
