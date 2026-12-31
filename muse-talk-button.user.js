@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      5.3.0
+// @version      5.3.1
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -322,11 +322,13 @@
         let dbg = document.getElementById('mai-debug');
         if (!dbg) { dbg = document.createElement('div'); dbg.id = 'mai-debug'; dbg.style.cssText = 'font-size:14px;color:#fca5a5;white-space:pre-wrap;word-break:break-word;margin-bottom:18px;'; rail.appendChild(dbg); }
         const hits = [];
-        for (const el of document.querySelectorAll('button, a, [role="button"], [role="link"], li')) {
-          const t = (el.textContent || '').trim().replace(/\s+/g, ' ');
-          if (/quest|panel|holodeck|tarot/i.test(t) && t.length < 80) hits.push(el.tagName + ':' + t);
+        for (const el of document.querySelectorAll('button, a, [role="button"], [role="link"]')) {
+          const r = el.getBoundingClientRect();
+          if (r.left > 120 || r.width === 0) continue;
+          const lab = el.getAttribute('aria-label') || el.getAttribute('title') || (el.textContent || '').trim();
+          hits.push(Math.round(r.top) + ':' + (lab || '?').slice(0, 30));
         }
-        dbg.textContent = 'debug hits: ' + (hits.slice(0, 12).join(' | ') || 'none');
+        dbg.textContent = 'left nav: ' + (hits.join(' | ') || 'none');
         setTimeout(() => { pb.textContent = 'Open Panel'; }, 3000);
       });
       rail.appendChild(pb);
@@ -383,9 +385,8 @@
     a.href = 'https://muse.ai/library/artifacts/mai-ping-board';
     a.style.display = 'none';
     document.body.appendChild(a);
-    a.click();
     a.remove();
-    return true;
+    return false;
   }
   let autoTries = 0;
   const autoTimer = setInterval(() => {
