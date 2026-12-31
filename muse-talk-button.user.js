@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      2.3.0
-// @description  Large "Talk to Mai" button plus the Quest Panel embedded as a collapsible right rail on muse.ai. Scoped to muse.ai only.
+// @version      3.0.0
+// @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
 // @grant        none
@@ -16,9 +16,81 @@
 
   const BTN_ID = 'mai-talk-button';
   const RAIL_ID = 'mai-quest-panel-rail';
-  const PANEL_URL = 'https://muse.ai/library/artifacts/mai-ping-board';
+  const PANEL_PATH = '/library/artifacts/mai-ping-board';
   const RAIL_W = 360;
+  const channel = ('BroadcastChannel' in window) ? new BroadcastChannel('mai-quest-panel') : null;
+
+  // ---------- Panel tab: relay mode ----------
+  // The Space runs in a sealed frame; the host page DOM around it still
+  // shows the panel (host-rendered), so scrape visible text sections.
+  // Host library page: stay silent (the frame inside relays).
+  if (location.pathname.startsWith(PANEL_PATH)) return;
+  // The Space's own frame page: relay its visible state.
+  if (location.pathname.startsWith('/api/hatch/cvm-frame')) {
+    if (!channel) return;
+    let lastSent = '';
+    function snapshot() {
+      const text = document.body ? document.body.innerText : '';
+      const sliderOn = /Quest active[\s\S]{0,40}\bON\b/.test(text);
+      // Pings section: between PINGS header and NOTIFICATIONS (if present)
+      let pings = '';
+      const pIdx = text.search(/\bPINGS\b/);
+      if (pIdx >= 0) {
+        const rest = text.slice(pIdx + 5);
+        const nIdx = rest.search(/\bNOTIFICATIONS\b/i);
+        pings = (nIdx >= 0 ? rest.slice(0, nIdx) : rest).trim().slice(0, 1200);
+      }
+      let notifs = '';
+      const nIdx2 = text.search(/\bNOTIFICATIONS\b/i);
+      if (nIdx2 >= 0) notifs = text.slice(nIdx2 + 13).trim().slice(0, 2000);
+      return { type: 'panel-state', at: Date.now(), sliderOn, pings, notifs };
+    }
+    setInterval(() => {
+      const s = snapshot();
+      const key = s.sliderOn + '|' + s.pings + '|' + s.notifs;
+      if (key !== lastSent) { lastSent = key; channel.postMessage(s); }
+      else channel.postMessage({ type: 'heartbeat', at: Date.now() });
+    }, 3000);
+    channel.onmessage = (e) => {
+      if (e.data && e.data.type === 'request-state') {
+        lastSent = '';
+        channel.postMessage(snapshot());
+      }
+    };
+    console.log('[Mai Quest Panel] relay mode on panel tab');
+    return;
+  }
+
+  // ---------- Chat pages: Talk button + overlay rail ----------
   let railOpen = localStorage.getItem('mai-rail-open') !== '0';
+  let audioCtx = null;
+  let lastPingKey = null;
+  let lastHeard = 0;
+
+  function ensureAudio() {
+    if (!audioCtx) {
+      try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { /* no audio */ }
+    }
+    if (audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+  }
+
+  function chime() {
+    ensureAudio();
+    if (!audioCtx) return;
+    const t = audioCtx.currentTime;
+    [880, 1318].forEach((freq, i) => {
+      const o = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      o.frequency.value = freq;
+      o.type = 'sine';
+      g.gain.setValueAtTime(0.0001, t + i * 0.18);
+      g.gain.exponentialRampToValueAtTime(0.25, t + i * 0.18 + 0.02);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + i * 0.18 + 0.5);
+      o.connect(g).connect(audioCtx.destination);
+      o.start(t + i * 0.18);
+      o.stop(t + i * 0.18 + 0.55);
+    });
+  }
 
   function findCallButton() {
     const candidates = document.querySelectorAll('button, [role="button"], a');
@@ -72,20 +144,6 @@
     if (btn) btn.style.right = (railOpen ? RAIL_W + 24 : 24) + 'px';
   }
 
-  function probe(out) {
-    const lines = ['page: ' + location.href, ''];
-    lines.push('iframes:');
-    for (const f of document.querySelectorAll('iframe')) lines.push('  ' + (f.src || '(no src)'));
-    lines.push('', 'network resources (fetch/xhr-ish):');
-    const seen = new Set();
-    for (const e of performance.getEntriesByType('resource')) {
-      if (['fetch','xmlhttprequest','beacon'].includes(e.initiatorType) || /action|artifact|space/i.test(e.name)) {
-        if (!seen.has(e.name)) { seen.add(e.name); lines.push('  ' + e.initiatorType + ' ' + e.name); }
-      }
-    }
-    out.textContent = lines.join('\n');
-  }
-
   function injectRail() {
     if (document.getElementById(RAIL_ID)) return;
     const rail = document.createElement('div');
@@ -96,6 +154,8 @@
       'background:#050914', 'border-left:2px solid #164e63',
       'box-shadow:-8px 0 32px rgba(0,0,0,.6)',
       'transition:transform .25s ease',
+      'color:#e0f2fe', 'font-family:system-ui,sans-serif',
+      'overflow-y:auto', 'box-sizing:border-box', 'padding:20px',
     ].join(';');
 
     const tab = document.createElement('button');
@@ -112,17 +172,70 @@
     tab.addEventListener('click', () => {
       railOpen = !railOpen;
       localStorage.setItem('mai-rail-open', railOpen ? '1' : '0');
+      ensureAudio();
       layout();
     });
-
-    const body = document.createElement('div');
-    body.style.cssText = 'color:#e0f2fe;font:16px monospace;padding:16px;white-space:pre-wrap;word-break:break-all;overflow-y:auto;height:100%;box-sizing:border-box;';
-    body.textContent = 'Probing panel data endpoint…';
-    setTimeout(() => probe(body), 4000); setInterval(() => probe(body), 8000);
-
     rail.appendChild(tab);
-    rail.appendChild(body);
+
+    const clock = document.createElement('div');
+    clock.setAttribute('data-mai-clock', '1');
+    clock.style.cssText = 'font-size:56px;font-weight:800;text-align:center;line-height:1.1;';
+    rail.appendChild(clock);
+
+    const date = document.createElement('div');
+    date.setAttribute('data-mai-date', '1');
+    date.style.cssText = 'font-size:17px;letter-spacing:2px;text-align:center;color:#67e8f9;text-transform:uppercase;margin-bottom:18px;';
+    rail.appendChild(date);
+
+    const status = document.createElement('div');
+    status.setAttribute('data-mai-status', '1');
+    status.style.cssText = 'font-size:19px;font-weight:700;text-align:center;padding:14px;border-radius:16px;background:#0b1e3a;border:2px solid #164e63;margin-bottom:18px;';
+    status.textContent = 'Waiting for panel tab…';
+    rail.appendChild(status);
+
+    const soundBtn = document.createElement('button');
+    soundBtn.textContent = '🔔 Tap to enable chime in this window';
+    soundBtn.style.cssText = 'width:100%;min-height:64px;font-size:19px;font-weight:700;border-radius:16px;border:none;background:#facc15;color:#111827;cursor:pointer;margin-bottom:18px;touch-action:manipulation;';
+    soundBtn.addEventListener('click', () => { ensureAudio(); chime(); });
+    rail.appendChild(soundBtn);
+
+    const pingsHead = document.createElement('div');
+    pingsHead.textContent = 'PINGS';
+    pingsHead.style.cssText = 'font-size:15px;letter-spacing:3px;color:#67e8f9;margin-bottom:8px;';
+    rail.appendChild(pingsHead);
+
+    const pings = document.createElement('div');
+    pings.setAttribute('data-mai-pings', '1');
+    pings.style.cssText = 'font-size:19px;white-space:pre-wrap;word-break:break-word;background:#0b1e3a;border:1px solid #164e63;border-radius:16px;padding:14px;margin-bottom:18px;min-height:80px;';
+    pings.textContent = '—';
+    rail.appendChild(pings);
+
+    const notifHead = document.createElement('div');
+    notifHead.textContent = 'PHONE NOTIFICATIONS';
+    notifHead.style.cssText = 'font-size:15px;letter-spacing:3px;color:#67e8f9;margin-bottom:8px;';
+    rail.appendChild(notifHead);
+
+    const notifs = document.createElement('div');
+    notifs.setAttribute('data-mai-notifs', '1');
+    notifs.style.cssText = 'font-size:17px;white-space:pre-wrap;word-break:break-word;background:#0b1e3a;border:1px solid #164e63;border-radius:16px;padding:14px;min-height:80px;';
+    notifs.textContent = '—';
+    rail.appendChild(notifs);
+
     document.body.appendChild(rail);
+  }
+
+  function tickClock() {
+    const rail = document.getElementById(RAIL_ID);
+    if (!rail) return;
+    const now = new Date();
+    const clock = rail.querySelector('[data-mai-clock]');
+    const date = rail.querySelector('[data-mai-date]');
+    if (clock) clock.textContent = now.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+    if (date) date.textContent = now.toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+    const status = rail.querySelector('[data-mai-status]');
+    if (status && lastHeard && Date.now() - lastHeard > 12000) {
+      status.textContent = 'Panel tab not responding — is it open?';
+    }
   }
 
   function injectButton() {
@@ -140,6 +253,7 @@
       'transition:right .25s ease',
     ].join(';');
     btn.addEventListener('click', () => {
+      ensureAudio();
       const target = findCallButton();
       if (target) {
         press(target);
@@ -159,9 +273,30 @@
     layout();
   }
 
-  console.log('[Mai Quest Panel] script running on', location.href);
+  if (channel) {
+    channel.onmessage = (e) => {
+      const d = e.data || {};
+      lastHeard = Date.now();
+      if (d.type !== 'panel-state') return;
+      const rail = document.getElementById(RAIL_ID);
+      if (!rail) return;
+      const status = rail.querySelector('[data-mai-status]');
+      const pings = rail.querySelector('[data-mai-pings]');
+      const notifs = rail.querySelector('[data-mai-notifs]');
+      if (status) status.textContent = d.sliderOn ? 'Quest active — chimes on' : 'Quest slider OFF on panel';
+      if (pings) pings.textContent = d.pings || '—';
+      if (notifs) notifs.textContent = d.notifs || '—';
+      if (lastPingKey !== null && d.pings !== lastPingKey && d.sliderOn) chime();
+      lastPingKey = d.pings;
+    };
+    setTimeout(() => channel.postMessage({ type: 'request-state' }), 1500);
+  }
+
+  console.log('[Mai Quest Panel] overlay running on', location.href);
   inject();
   setInterval(inject, 1000);
+  setInterval(tickClock, 1000);
+  tickClock();
   if (document.body) {
     new MutationObserver(() => inject())
       .observe(document.body, { childList: true, subtree: false });
