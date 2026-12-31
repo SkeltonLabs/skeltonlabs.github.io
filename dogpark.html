@@ -242,7 +242,7 @@ async function enter(mode) {
       for (const dog of dogs) {
         const a = dog.phase + t * 0.001 * dog.speed;
         const dx = Math.cos(a) * dog.r, dz = Math.sin(a) * dog.r - 0.5;
-        const heading = -a + (dog.speed > 0 ? 0 : Math.PI);
+        const heading = -a + (dog.speed > 0 ? Math.PI : 0);
         const s = dog.size;
         const bob = Math.abs(Math.sin(t * 0.012 + dog.phase)) * 0.07 * s;
         const baseY = Y + 0.42 * s + bob;
