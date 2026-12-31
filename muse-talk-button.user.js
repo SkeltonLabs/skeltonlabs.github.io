@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      5.0.1
+// @version      5.1.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -346,6 +346,33 @@
     }
     if (h > 0) lastHeight = h;
   }, 2000);
+
+
+  // Auto-open Quest Panel split once per session
+  function panelOpen() {
+    if (location.href.includes('mai-ping-board')) return true;
+    for (const el of document.querySelectorAll('iframe')) {
+      const r = el.getBoundingClientRect();
+      if (r.width > 300 && r.height > 300) return true;
+    }
+    return false;
+  }
+  let autoTries = 0;
+  const autoTimer = setInterval(() => {
+    autoTries++;
+    if (panelOpen() || sessionStorage.getItem('mai-panel-autoopened')) { clearInterval(autoTimer); return; }
+    if (autoTries > 15) { clearInterval(autoTimer); return; }
+    for (const el of document.querySelectorAll('button, [role="button"], a, [role="link"]')) {
+      if (el.closest && el.closest('#' + RAIL_ID)) continue;
+      const t = (el.textContent || '').trim();
+      if (t === 'Quest Panel' || t.startsWith('Quest Panel')) {
+        press(el);
+        sessionStorage.setItem('mai-panel-autoopened', '1');
+        clearInterval(autoTimer);
+        break;
+      }
+    }
+  }, 1000);
 
   console.log('[Mai Quest Panel] overlay running on', location.href);
   inject();
