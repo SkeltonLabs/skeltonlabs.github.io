@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      3.3.0
+// @version      3.4.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -27,12 +27,19 @@
   if (location.pathname.startsWith(PANEL_PATH)) {
     if (!channel) return;
     setInterval(() => channel.postMessage({ type: 'heartbeat', at: Date.now(), from: 'host' }), 3000);
+    const seenTypes = {};
     window.addEventListener('message', (e) => {
       try {
         const d = e.data;
-        const summary = typeof d === 'string' ? d.slice(0, 300)
-          : JSON.stringify(d).slice(0, 600);
-        channel.postMessage({ type: 'bridge-message', at: Date.now(), origin: e.origin, summary });
+        const full = typeof d === 'string' ? d : JSON.stringify(d);
+        const m = full.match(/"type":"([^"]+)"/g) || [];
+        for (const x of m) seenTypes[x] = (seenTypes[x] || 0) + 1;
+        const interesting = /ping|notif|action|board|quest/i.test(full);
+        channel.postMessage({
+          type: 'bridge-message', at: Date.now(), origin: e.origin,
+          summary: (interesting ? 'INTERESTING\n' + full.slice(0, 2500)
+            : 'types seen: ' + Object.entries(seenTypes).map(([k, v]) => k + ' x' + v).join('\n')),
+        });
       } catch (err) { /* ignore */ }
     });
     return;
