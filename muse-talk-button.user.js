@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      2.0.0
+// @version      2.1.0
 // @description  Large "Talk to Mai" button plus the Quest Panel embedded as a collapsible right rail on muse.ai. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -73,6 +73,28 @@
     if (btn) btn.style.right = (railOpen ? RAIL_W + 24 : 24) + 'px';
   }
 
+  async function probe(out) {
+    const base = PANEL_URL;
+    const tries = [
+      ['POST actions {action,args}', base + '/actions', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({action:'listpings', args:{}}) }],
+      ['POST actions {name,input}', base + '/actions', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({name:'listpings', input:{}}) }],
+      ['POST actions/listpings {}', base + '/actions/listpings', { method: 'POST', headers: {'Content-Type':'application/json'}, body: '{}' }],
+      ['GET actions/listpings', base + '/actions/listpings', { method: 'GET' }],
+      ['GET panel page', base, { method: 'GET' }],
+    ];
+    let log = '';
+    for (const [label, url, opts] of tries) {
+      try {
+        const r = await fetch(url, { ...opts, credentials: 'include' });
+        const text = (await r.text()).slice(0, 300);
+        log += label + '\n→ ' + r.status + ' ' + text.replace(/\s+/g,' ') + '\n\n';
+      } catch (e) {
+        log += label + '\n→ ERROR ' + e.message + '\n\n';
+      }
+      out.textContent = log;
+    }
+  }
+
   function injectRail() {
     if (document.getElementById(RAIL_ID)) return;
     const rail = document.createElement('div');
@@ -102,13 +124,13 @@
       layout();
     });
 
-    const frame = document.createElement('iframe');
-    frame.src = PANEL_URL;
-    frame.style.cssText = 'width:100%;height:100%;border:none;display:block;';
-    frame.setAttribute('allow', 'autoplay; microphone');
+    const body = document.createElement('div');
+    body.style.cssText = 'color:#e0f2fe;font:16px monospace;padding:16px;white-space:pre-wrap;word-break:break-all;overflow-y:auto;height:100%;box-sizing:border-box;';
+    body.textContent = 'Probing panel data endpoint…';
+    probe(body);
 
     rail.appendChild(tab);
-    rail.appendChild(frame);
+    rail.appendChild(body);
     document.body.appendChild(rail);
   }
 
