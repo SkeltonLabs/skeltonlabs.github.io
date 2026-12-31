@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Muse Talk Button + Quest Panel (Quest)
 // @namespace    mai.quest-panel
-// @version      4.8.0
+// @version      4.9.0
 // @description  Large "Talk to Mai" button plus Quest Panel overlay rail on muse.ai. Panel data relays from the panel tab via BroadcastChannel. Scoped to muse.ai only.
 // @match        https://muse.ai/*
 // @match        https://*.muse.ai/*
@@ -257,6 +257,18 @@
 
   }
 
+
+  function findEndButton() {
+    for (const el of document.querySelectorAll('button, [role="button"], a')) {
+      if (el.id === BTN_ID || el.id === 'mai-end-btn') continue;
+      if (el.closest && el.closest('#' + RAIL_ID)) continue;
+      const label = ((el.getAttribute('aria-label') || '') + ' ' +
+        (el.getAttribute('title') || '') + ' ' + (el.textContent || '')).toLowerCase();
+      if (/end call|hang ?up|leave call|stop call/.test(label)) return el;
+    }
+    return null;
+  }
+
   function injectButton() {
     if (document.getElementById(BTN_ID)) return;
     const btn = document.createElement('button');
@@ -282,6 +294,21 @@
         setTimeout(() => { btn.textContent = '🎙 Talk to Mai'; }, 4000);
       }
     });
+
+    if (!document.getElementById('mai-end-btn')) {
+      const end = document.createElement('button');
+      end.id = 'mai-end-btn';
+      end.textContent = 'End Call';
+      end.style.cssText = 'width:100%;min-height:90px;padding:16px;font-size:28px;font-weight:700;border-radius:24px;border:2px solid #f87171;background:#450a0a;color:#fecaca;cursor:pointer;touch-action:manipulation;margin-bottom:18px;';
+      end.addEventListener('click', () => {
+        const target = findEndButton();
+        if (target) { press(target); end.textContent = 'Ending…'; }
+        else end.textContent = 'No call active';
+        setTimeout(() => { end.textContent = 'End Call'; }, 4000);
+      });
+      const railEl = document.getElementById(RAIL_ID);
+      if (railEl) railEl.appendChild(end);
+    }
     const rail = document.getElementById(RAIL_ID);
     const status = rail && rail.querySelector('[data-mai-status]');
     if (rail && status) status.after(btn);
