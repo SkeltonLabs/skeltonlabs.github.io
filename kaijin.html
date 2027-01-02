@@ -1,0 +1,269 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kaijin Concepts — SkeltonLabs</title>
+<style>
+  body { margin:0; overflow:hidden; background:#87bfe8; font-family:system-ui,sans-serif; }
+  #labels { position:fixed; left:0; right:0; bottom:64px; display:flex; justify-content:space-around;
+            pointer-events:none; color:#10233a; font-weight:700; text-shadow:0 1px 0 #ffffffaa; }
+  #title { position:fixed; top:14px; left:0; right:0; text-align:center; color:#10233a;
+           font-weight:800; letter-spacing:.08em; pointer-events:none; text-shadow:0 1px 0 #ffffffaa; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="title">KAIJIN CONCEPTS</div>
+<div id="labels"><span>SCORPION MUTANT</span><span>SPRINGMAN</span><span>VAMPIRE</span></div>
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from 'three/addons/webxr/VRButton.js';
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x87bfe8);
+scene.fog = new THREE.Fog(0x87bfe8, 18, 40);
+
+const camera = new THREE.PerspectiveCamera(55, innerWidth/innerHeight, 0.1, 100);
+camera.position.set(0, 1.7, 6.4);
+
+const renderer = new THREE.WebGLRenderer({ antialias:true });
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+document.body.appendChild(VRButton.createButton(renderer));
+
+scene.add(new THREE.HemisphereLight(0xdff2ff, 0x8a7a5a, 1.15));
+const sun = new THREE.DirectionalLight(0xffffff, 2.2);
+sun.position.set(5, 9, 6);
+scene.add(sun);
+
+// ---- primitive helpers (the dog-park method, one level up) ----
+const mats = {};
+const mat = c => mats[c] ??= new THREE.MeshStandardMaterial({ color:c, roughness:.75, metalness:.05, flatShading:true });
+function part(parent, geo, color, x,y,z, rx=0,ry=0,rz=0) {
+  const m = new THREE.Mesh(geo, mat(color));
+  m.position.set(x,y,z); m.rotation.set(rx,ry,rz);
+  parent.add(m); return m;
+}
+const box  = (p,c,x,y,z,sx,sy,sz,rx,ry,rz) => part(p,new THREE.BoxGeometry(sx,sy,sz),c,x,y,z,rx,ry,rz);
+const cyl  = (p,c,x,y,z,r1,r2,h,rx,ry,rz,seg=10) => part(p,new THREE.CylinderGeometry(r1,r2,h,seg),c,x,y,z,rx,ry,rz);
+const cone = (p,c,x,y,z,r,h,rx,ry,rz,seg=9) => part(p,new THREE.ConeGeometry(r,h,seg),c,x,y,z,rx,ry,rz);
+const sph  = (p,c,x,y,z,r,sx=1,sy=1,sz=1) => { const m=part(p,new THREE.SphereGeometry(r,10,8),c,x,y,z); m.scale.set(sx,sy,sz); return m; };
+const tor  = (p,c,x,y,z,r,t,rx,ry,rz) => part(p,new THREE.TorusGeometry(r,t,8,20),c,x,y,z,rx,ry,rz);
+
+// ---- ground: sunlit quarry floor + pedestals ----
+const ground = new THREE.Mesh(new THREE.CircleGeometry(16, 36), mat(0xcbb489));
+ground.rotation.x = -Math.PI/2; scene.add(ground);
+for (const x of [-2.5, 0, 2.5]) cyl(scene, 0x9a8a72, x, 0.09, 0, 0.85, 0.95, 0.18, 0,0,0, 18);
+// backdrop quarry terraces
+box(scene,0xbfae8c, 0,0.5,-5.5, 16,1,1.6); box(scene,0xb2a07e, 0,1.4,-6.6, 16,1,1.6); box(scene,0xa59474, 0,2.3,-7.7, 16,1,1.6);
+
+// ============================================================
+// 1. SCORPION MUTANT — bulky chitin, huge claws, tail over head
+// ============================================================
+function scorpion() {
+  const g = new THREE.Group();
+  const shell=0x8a3b1e, dark=0x5c2612, sand=0xd9a05b, venom=0x9be15d;
+  // legs: digitigrade, armored shins
+  for (const s of [-1,1]) {
+    box(g,dark, s*0.24,0.62,0, .30,.62,.36, 0,0,s*0.08);            // thigh
+    box(g,shell,s*0.30,0.26,0.02, .34,.5,.4, 0.12,0,s*0.05);       // shin plate
+    cone(g,dark,s*0.30,0.06,0.28, .11,.42, Math.PI/2.3);           // foot claw
+    cone(g,dark,s*0.42,0.06,0.2, .08,.32, Math.PI/2.3,0,-0.5);
+    cone(g,dark,s*0.18,0.06,0.2, .08,.32, Math.PI/2.3,0,0.5);
+  }
+  box(g,dark, 0,0.98,0, .62,.34,.46);                              // pelvis
+  box(g,shell,0,1.38,0, .86,.62,.56, 0.1);                         // bulky torso
+  box(g,sand, 0,1.3,0.3, .6,.5,.08, 0.1);                          // belly plate
+  for (let i=0;i<3;i++) box(g,dark, 0,1.16+i*0.17,0.35, .62,.05,.04, 0.1); // belly ribs
+  box(g,shell,-0.52,1.66,0, .4,.3,.5, 0,0,0.35);                   // shoulder pauldrons
+  box(g,shell, 0.52,1.66,0, .4,.3,.5, 0,0,-0.35);
+  cone(g,dark,-0.68,1.86,0, .09,.4, 0,0,0.7); cone(g,dark,0.68,1.86,0, .09,.4, 0,0,-0.7);
+  // head: low, wide, mandibles, glowing eyes
+  box(g,shell,0,1.86,0.08, .44,.34,.44);
+  box(g,dark, 0,1.76,0.3, .34,.16,.2);
+  for (const s of [-1,1]) {
+    cone(g,dark, s*0.24,1.72,0.36, .06,.3, Math.PI/2,0,s*0.6);     // mandibles
+    sph(g,venom, s*0.13,1.92,0.3, .045);                           // eyes
+    cone(g,dark, s*0.16,2.12,0, .05,.28, 0,0,s*-0.4);              // head spikes
+  }
+  // arms ending in oversized claws
+  const claws=[];
+  for (const s of [-1,1]) {
+    cyl(g,dark, s*0.62,1.32,0.05, .15,.18,.55, 0,0,s*0.5);         // upper arm
+    const claw = new THREE.Group(); claw.position.set(s*0.86,1.02,0.18); g.add(claw);
+    sph(claw,shell,0,0,0,.24,1,0.9,1.25);                          // claw base
+    cone(claw,shell, s*0.1,0.1,0.34, .13,.55, Math.PI/2.15,0,s*0.35);  // fixed pincer
+    const move = cone(claw,sand, s*-0.12,-0.06,0.3, .1,.48, Math.PI/2.15,0,s*-0.3); // moving pincer
+    claws.push({claw, move, s});
+  }
+  // segmented tail arcing over the head, venom stinger
+  const tail = new THREE.Group(); g.add(tail);
+  const pts=[[0,1.05,-0.34],[0,1.35,-0.72],[0,1.85,-0.88],[0,2.3,-0.72],[0,2.52,-0.34],[0,2.5,0.08]];
+  pts.forEach((p,i)=> sph(tail, i%2?dark:shell, p[0],p[1],p[2], 0.21-i*0.018, 1,0.9,1.15));
+  cone(tail,venom, 0,2.42,0.34, .09,.42, Math.PI/1.7);             // stinger
+  g.userData.anim = t => {
+    tail.rotation.x = Math.sin(t*1.6)*0.06;
+    for (const c of claws) {
+      c.claw.rotation.y = Math.sin(t*2.2 + c.s)*0.12;
+      c.move.rotation.z = c.s*(-0.3 - Math.max(0,Math.sin(t*3.1+c.s*2))*0.45);
+    }
+    g.position.y = 0.18 + Math.sin(t*2)*0.015;
+  };
+  return g;
+}
+
+// ============================================================
+// 2. SPRINGMAN — coil body, spring limbs, boxing-glove fists
+// ============================================================
+function spring(p, color, x,y,z, r, coils, len, axis='y') {
+  const g = new THREE.Group(); g.position.set(x,y,z); p.add(g);
+  for (let i=0;i<coils;i++) {
+    const t = tor(g,color, 0,0,0, r, r*0.24, Math.PI/2);
+    const off = (i/(coils-1)-0.5)*len;
+    if (axis==='y') t.position.y = off; else { t.position.x = off; t.rotation.y = Math.PI/2; }
+  }
+  return g;
+}
+function springman() {
+  const g = new THREE.Group();
+  const steel=0xb8c4cc, red=0xd93a2b, yellow=0xf2b821, navy=0x27436b, cream=0xf5ead2;
+  // spring legs + sneaker feet
+  for (const s of [-1,1]) {
+    spring(g, steel, s*0.26,0.48,0, .15, 5, .62);
+    box(g,red, s*0.26,0.1,0.08, .3,.18,.56);                       // sneaker
+    box(g,cream,s*0.26,0.035,0.08, .34,.07,.62);                   // sole
+    box(g,cream,s*0.26,0.16,0.3, .3,.1,.14);                       // toe cap
+  }
+  cyl(g,navy, 0,0.92,0, .34,.4,.3, 0,0,0, 12);                     // shorts/pelvis
+  const torso = spring(g, yellow, 0,1.32,0, .3, 6, .66);           // coil torso
+  cyl(g,red, 0,1.68,0, .36,.36,.12, 0,0,0, 14);                    // chest plate
+  sph(g,cream,0,1.68,0.34,.13);                                    // chest emblem
+  sph(g,red,  0,1.68,0.42,.07);
+  // spring arms + boxing gloves
+  const arms=[];
+  for (const s of [-1,1]) {
+    const arm = new THREE.Group(); arm.position.set(s*0.4,1.62,0); g.add(arm);
+    spring(arm, steel, s*0.3,-0.08,0, .11, 5, .55, 'x');
+    sph(arm,red, s*0.68,-0.08,0, .21, 1,1.05,1.15);                // glove
+    box(arm,cream, s*0.52,-0.08,0, .12,.24,.24);                   // cuff
+    arm.rotation.z = s*-0.25;
+    arms.push({arm,s});
+  }
+  // spring neck + jack-in-the-box head with wind-up key
+  spring(g, steel, 0,1.86,0, .1, 3, .22);
+  const head = new THREE.Group(); head.position.set(0,2.14,0); g.add(head);
+  sph(head,cream,0,0,0,.27,0.95,1.05,0.95);
+  cyl(head,red, 0,0.24,0, .2,.26,.18, 0,0,0, 12);                  // cap
+  box(head,red, 0,0.18,0.26, .34,.05,.22);                         // brim
+  for (const s of [-1,1]) sph(head,0x1c2733, s*0.1,0.04,0.24, .04); // eyes
+  sph(head,red, 0,-0.05,0.27, .06);                                // nose
+  tor(head,0x1c2733, 0,-0.13,0.22, .09,.02, 0.4);                  // grin
+  const key = new THREE.Group(); key.position.set(0,0.05,-0.3); head.add(key);
+  cyl(key,yellow, 0,0,0, .035,.035,.16, Math.PI/2);
+  tor(key,yellow, -0.11,0,-0.12, .09,.03); tor(key,yellow, 0.11,0,-0.12, .09,.03);
+  g.userData.anim = t => {
+    const bounce = Math.abs(Math.sin(t*3.4));
+    g.position.y = 0.18 + bounce*0.14;
+    g.scale.y = 1 - bounce*0.05 + Math.sin(t*6.8)*0.015;
+    for (const a of arms) a.arm.rotation.x = Math.sin(t*3.4 + a.s*1.6)*0.55; // jabbing
+    head.rotation.z = Math.sin(t*3.4)*0.14;
+    key.rotation.z = t*2.4;
+  };
+  return g;
+}
+
+// ============================================================
+// 3. VAMPIRE — ShadeMan-inspired: wing cape, tall & gaunt
+// ============================================================
+function vampire() {
+  const g = new THREE.Group();
+  const suit=0x3a2a5e, dark=0x1e1830, cape=0x5e1f3d, pale=0xe8dcc8, red=0xc0273f, gold=0xd9a441;
+  // long thin legs, pointed boots
+  for (const s of [-1,1]) {
+    cyl(g,dark, s*0.17,0.55,0, .1,.13,.95, 0,0,s*0.04);
+    cone(g,dark, s*0.18,0.08,0.16, .1,.44, Math.PI/2.2);           // pointed boot
+    box(g,suit, s*0.17,0.98,0, .24,.22,.26);                       // thigh cuff
+  }
+  box(g,dark, 0,1.14,0, .44,.26,.3);                               // pelvis
+  box(g,suit, 0,1.52,0, .58,.58,.36, -0.05);                       // torso, tapering
+  box(g,pale, 0,1.56,0.19, .3,.44,.04, -0.05);                     // shirt front
+  cone(g,red, 0,1.62,0.22, .07,.3, Math.PI);                       // cravat
+  sph(g,gold, 0,1.78,0.21, .05);                                   // brooch
+  box(g,gold, 0,1.24,0.17, .2,.09,.04);                            // belt buckle
+  // high collar
+  box(g,cape, 0,1.94,-0.14, .56,.42,.06, -0.35);
+  box(g,cape,-0.3,1.9,-0.05, .06,.4,.3, -0.2,0,0.25);
+  box(g,cape, 0.3,1.9,-0.05, .06,.4,.3, -0.2,0,-0.25);
+  // head: pale, pointed ears, slicked hair, fangs
+  const head = new THREE.Group(); head.position.set(0,2.08,0.02); g.add(head);
+  sph(head,pale,0,0,0,.21,0.88,1.12,0.92);
+  cone(head,pale,0,-0.2,0.05,.09,.2,Math.PI);                      // pointed chin/jaw
+  for (const s of [-1,1]) {
+    cone(head,pale, s*0.24,0.1,0, .055,.3, 0,0,s*-1.15);           // ears
+    sph(head,red, s*0.075,0.03,0.18, .032);                        // eyes
+    cone(head,0xffffff, s*0.06,-0.17,0.15, .022,.1, Math.PI);      // fangs
+    box(head,dark, s*0.08,0.1,0.17, .11,.03,.03, 0,0,s*-0.35);     // brows
+  }
+  sph(head,dark,0,0.13,-0.04,.21,0.92,0.75,0.95);                  // hair cap
+  cone(head,dark,0,0.1,0.17,.06,.18,2.6);                          // widow's peak
+  // long arms, clawed gloves, raised in a flourish
+  const arms=[];
+  for (const s of [-1,1]) {
+    const arm = new THREE.Group(); arm.position.set(s*0.34,1.74,0); g.add(arm);
+    cyl(arm,suit, s*0.22,-0.18,0, .09,.11,.55, 0,0,s*0.75);
+    cyl(arm,pale, s*0.44,-0.44,0.05, .07,.09,.4, 0.3,0,s*0.35);    // forearm
+    sph(arm,pale, s*0.52,-0.62,0.14, .09, 0.9,1.15,0.9);           // hand
+    for (let i=-1;i<=1;i++) cone(arm,pale, s*0.52+i*0.055,-0.78,0.16, .02,.16, Math.PI,0,i*0.3); // claws
+    arms.push({arm,s});
+  }
+  // bat-wing cape: scalloped membrane panels on finger struts
+  const wings=[];
+  for (const s of [-1,1]) {
+    const wing = new THREE.Group(); wing.position.set(s*0.24,1.8,-0.16); g.add(wing);
+    for (let i=0;i<4;i++) {
+      const a = 0.25 + i*0.42;                                     // fan angle
+      const len = 1.5 - i*0.16;
+      const panel = box(wing, cape, s*Math.cos(a)*len*0.5, -Math.sin(a)*len*0.5+0.25, -0.05-i*0.02,
+                        len, 0.62-i*0.05, 0.03, 0, s*0.18, s*-a);
+      cyl(wing, dark, s*Math.cos(a)*len*0.5, -Math.sin(a)*len*0.5+0.55, -0.02,
+          .025,.025,len, 0,0, Math.PI/2 + s*a, 6);                 // strut
+    }
+    cone(wing,dark, s*0.12,0.62,0, .05,.34, 0,0,s*-0.5);           // wing claw spike
+    wings.push({wing,s});
+  }
+  g.userData.anim = t => {
+    g.position.y = 0.3 + Math.sin(t*1.7)*0.07;                     // hovers
+    for (const w of wings) w.wing.rotation.y = w.s*(0.12 + Math.sin(t*2.3)*0.16);
+    for (const a of arms) a.arm.rotation.x = Math.sin(t*1.7 + a.s)*0.1;
+    head.rotation.y = Math.sin(t*0.7)*0.22;
+  };
+  return g;
+}
+
+const models = [scorpion(), springman(), vampire()];
+models.forEach((m,i)=>{ m.position.set(-2.5 + i*2.5, 0.18, 0); scene.add(m); });
+
+addEventListener('resize', ()=>{
+  camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+
+const clock = new THREE.Clock();
+renderer.setAnimationLoop(()=>{
+  const t = clock.getElapsedTime();
+  models.forEach((m,i)=>{
+    m.rotation.y = Math.sin(t*0.45 + i*2.1)*0.5;                  // slow turntable sway
+    m.userData.anim(t + i*1.7);
+  });
+  renderer.render(scene, camera);
+});
+</script>
+</body>
+</html>
